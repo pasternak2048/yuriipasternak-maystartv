@@ -8,7 +8,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
@@ -438,6 +441,7 @@ private fun Clock() {
         style = MaterialTheme.typography.titleSmall, maxLines = 1)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeAppRow(
     section: HomeSection,
@@ -459,24 +463,34 @@ private fun HomeAppRow(
                 state.scrollToItem(index)
             }
         }
-        LazyRow(
-            state = state,
-            modifier = Modifier.focusRestorer().focusGroup(),
-            contentPadding = PaddingValues(
-                horizontal = LauncherDesign.horizontalInset, vertical = LauncherDesign.cardGutter,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap),
-        ) {
-            items(section.apps, key = LauncherApp::packageName) { app ->
-                val active = target == app.packageName
-                RequestFocus(active, requester, settle)
-                AppCard(
-                    app, size,
-                    modifier = Modifier.conditionalRequester(active, requester),
-                    onFocused = { focused(app.packageName) },
-                    open = { launch(app) },
-                    options = { options(app) },
-                )
+        // Use a stable TV focus line and the framework's single scrolling owner.
+        val scrollSpec = remember {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float, size: Float, containerSize: Float,
+                ): Float = appRowScrollDistance(offset, size, containerSize)
+            }
+        }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides scrollSpec) {
+            LazyRow(
+                state = state,
+                modifier = Modifier.focusRestorer().focusGroup(),
+                contentPadding = PaddingValues(
+                    horizontal = LauncherDesign.horizontalInset, vertical = LauncherDesign.cardGutter,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap),
+            ) {
+                items(section.apps, key = LauncherApp::packageName) { app ->
+                    val active = target == app.packageName
+                    RequestFocus(active, requester, settle)
+                    AppCard(
+                        app, size,
+                        modifier = Modifier.conditionalRequester(active, requester),
+                        onFocused = { focused(app.packageName) },
+                        open = { launch(app) },
+                        options = { options(app) },
+                    )
+                }
             }
         }
     }
@@ -591,39 +605,6 @@ internal fun FocusTile(
                 true
             }
             .zIndex(if (focused) 1f else 0f)
-            .graphicsLayer {
-                val scale = 1f + scaleDelta * focusProgress.value.coerceIn(0f, 1f)
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(Shape)
-            .drawWithContent {
-                val progress = if (motion == 0) {
-                    if (focused) 1f else 0f
-                } else focusProgress.value.coerceIn(0f, 1f)
-                drawRect(if (isAppCard) fill else lerp(fill, RaisedTile, progress))
-                drawContent()
-                if (progress > 0f) {
-                    val backing = LauncherDesign.focusBackingStroke.toPx()
-                    val inset = Offset(backing / 2, backing / 2)
-                    val outlineSize = Size(size.width - backing, size.height - backing)
-                    val radius = CornerRadius(11.dp.toPx())
-                    drawRoundRect(
-                        color = InkBlack.copy(alpha = progress),
-                        topLeft = inset,
-                        size = outlineSize,
-                        cornerRadius = radius,
-                        style = Stroke(backing),
-                    )
-                    drawRoundRect(
-                        color = Ice.copy(alpha = progress),
-                        topLeft = inset,
-                        size = outlineSize,
-                        cornerRadius = radius,
-                        style = Stroke(LauncherDesign.focusStroke.toPx()),
-                    )
-                }
-            }
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -631,7 +612,49 @@ internal fun FocusTile(
                 role = Role.Button,
             ),
         contentAlignment = Alignment.CenterStart,
-    ) { content() }
+        propagateMinConstraints = true,
+    ) {
+        // Focus, semantics and bring-into-view use the outer, unscaled bounds.
+        // Only the non-focusable artwork layer changes its visual geometry.
+        Box(
+            Modifier
+                .graphicsLayer {
+                    val scale = 1f + scaleDelta * focusProgress.value.coerceIn(0f, 1f)
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(Shape)
+                .drawWithContent {
+                    val progress = if (motion == 0) {
+                        if (focused) 1f else 0f
+                    } else focusProgress.value.coerceIn(0f, 1f)
+                    drawRect(if (isAppCard) fill else lerp(fill, RaisedTile, progress))
+                    drawContent()
+                    if (progress > 0f) {
+                        val backing = LauncherDesign.focusBackingStroke.toPx()
+                        val inset = Offset(backing / 2, backing / 2)
+                        val outlineSize = Size(size.width - backing, size.height - backing)
+                        val radius = CornerRadius(11.dp.toPx())
+                        drawRoundRect(
+                            color = InkBlack.copy(alpha = progress),
+                            topLeft = inset,
+                            size = outlineSize,
+                            cornerRadius = radius,
+                            style = Stroke(backing),
+                        )
+                        drawRoundRect(
+                            color = Ice.copy(alpha = progress),
+                            topLeft = inset,
+                            size = outlineSize,
+                            cornerRadius = radius,
+                            style = Stroke(LauncherDesign.focusStroke.toPx()),
+                        )
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+            propagateMinConstraints = true,
+        ) { content() }
+    }
 }
 
 private class TileActivation {
