@@ -37,19 +37,17 @@ internal fun SidePanel(title: String, page: String, back: () -> Unit, focusBack:
                 // Android WindowManager owns both transitions, including dismissal.
                 setWindowAnimations(if (motion == 0) 0 else R.style.MaystarPanelWindowAnimation)
                 addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(0.32f)
+                setDimAmount(0.60f)
             }
         }
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-            // Stock dashboard proportions estimated from the supplied TV screenshots.
-            // Use the full viewport once, rather than chaining fractional width constraints.
             val edge = maxWidth * 0.025f
-            val vertical = maxHeight * 0.045f
-            val width = (maxWidth * 0.30f).coerceIn(280.dp, 420.dp)
+            val vertical = maxHeight * 0.03f
+            val width = (maxWidth * 0.283f).coerceIn(260.dp, 420.dp)
                 .coerceAtMost((maxWidth - edge * 2).coerceAtLeast(1.dp))
             Column(Modifier.padding(end = edge, top = vertical, bottom = vertical)
                 .width(width).fillMaxHeight()
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(22.dp)).padding(14.dp),
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HeaderControl(R.drawable.may_back, R.string.back, Modifier.focusRequester(request), back)

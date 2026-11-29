@@ -4,7 +4,7 @@ import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
 
@@ -12,11 +12,10 @@ import androidx.tv.material3.darkColorScheme
 @Composable
 internal fun MaystarTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    // Read configuration so changes to system resource overlays invalidate composition.
-    LocalConfiguration.current
+    val resources = LocalResources.current
     fun tone(id: Int, fallback: Color): Color =
         if (Build.VERSION.SDK_INT >= 31) {
-            try { Color(context.getColor(id)) }
+            try { Color(resources.getColor(id, context.theme)) }
             catch (_: android.content.res.Resources.NotFoundException) { fallback }
         } else fallback
     val scheme = darkColorScheme(

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.media.tv.TvContract
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,6 +60,7 @@ internal class SystemTvChannels(private val context: Context) : ExternalChannelP
         return result
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     private fun readWatchNext(): List<ExternalChannel> = try {
         val groups = linkedMapOf<String, MutableList<ExternalProgram>>()
         context.contentResolver.query(TvContract.WatchNextPrograms.CONTENT_URI,
