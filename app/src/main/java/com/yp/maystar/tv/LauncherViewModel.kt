@@ -20,7 +20,7 @@ import org.json.JSONException
 internal class LauncherViewModel(application: Application) : AndroidViewModel(application) {
     private val packages = LauncherPackages(application)
     private val store = LauncherStore(application)
-    private val externalProvider: ExternalChannelProvider = SystemTvChannels
+    private val externalProvider: ExternalChannelProvider = SystemTvChannels(application)
 
     private val mutableState = MutableStateFlow(LauncherState())
     val state = mutableState.asStateFlow()
@@ -102,7 +102,6 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
         }
     }
 
-    fun recordLaunch(packageName: String) = update { it.withRecentLaunch(packageName) }
 
     private fun setState(transform: (LauncherState) -> LauncherState = { it }) {
         mutableState.update { previous ->

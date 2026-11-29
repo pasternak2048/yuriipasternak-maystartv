@@ -11,37 +11,23 @@ data class LauncherApp(
     internal val launchTargets: List<Intent> = emptyList(),
 )
 
-data class Channel(
-    val id: String,
-    val name: String,
-    val apps: List<String>,
-    val hidden: Boolean = false,
-)
-
-enum class SortMode { MANUAL, ALPHABETICAL, RECENT }
+enum class SortMode { MANUAL, ALPHABETICAL }
 
 data class LauncherSettings(
     val clock: Boolean = true,
-    val recents: Boolean = true,
+    val grid: Boolean = false,
     val cardSize: Int = 1,
     val animation: Int = 1,
     val ambient: Int = 1,
 )
 
 data class LauncherConfig(
-    val favorites: List<String> = emptyList(),
-    val recent: List<String> = emptyList(),
     val hiddenApps: Set<String> = emptySet(),
-    val channels: List<Channel> = emptyList(),
-    val rowOrder: List<String> = listOf("favorites", "recent", "all"),
-    val hiddenRows: Set<String> = emptySet(),
+    val contentOrder: List<String> = emptyList(),
     val manualOrder: List<String> = emptyList(),
     val sort: SortMode = SortMode.ALPHABETICAL,
     val settings: LauncherSettings = LauncherSettings(),
-) {
-    internal fun withRecentLaunch(packageName: String): LauncherConfig =
-        copy(recent = (listOf(packageName) + recent.filterNot { it == packageName }).take(30))
-}
+)
 
 data class LauncherState(
     val apps: List<LauncherApp> = emptyList(),

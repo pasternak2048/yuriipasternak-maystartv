@@ -1,0 +1,17 @@
+<resources>
+    <string name="may_appearance">Appearance</string>
+    <string name="may_about">About</string>
+    <string name="may_grid">Layout: grid</string>
+    <string name="may_horizontal">Layout: horizontal</string>
+    <string name="may_manual">Order: manual</string>
+    <string name="may_alphabetical">Order: alphabetical</string>
+    <string name="may_restore">Restore %1$s</string>
+    <string name="may_remove">Remove %1$s</string>
+    <string name="may_up">Move %1$s up</string>
+    <string name="may_down">Move %1$s down</string>
+    <string name="may_add">Add %1$s</string>
+    <string name="may_card_size">Card size: %1$s</string>
+    <string name="may_motion">Animation: %1$s</string>
+    <string name="may_ambient">Ambient: %1$s</string>
+    <string name="may_no_channels">No accessible media channels. Your device or content provider may restrict launcher access.</string>
+</resources>

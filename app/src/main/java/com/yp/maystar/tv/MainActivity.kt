@@ -59,9 +59,7 @@ class MainActivity : ComponentActivity() {
                 state = snapshot.value,
                 update = model::update,
                 launch = { app ->
-                    LauncherPackages.launch(this, app).also { started ->
-                        if (started) model.recordLaunch(app.packageName)
-                    }
+                    LauncherPackages.launch(this, app)
                 },
                 appInfo = { app -> LauncherPackages.appInfo(this, app) },
                 uninstall = { app -> LauncherPackages.uninstall(this, app) },

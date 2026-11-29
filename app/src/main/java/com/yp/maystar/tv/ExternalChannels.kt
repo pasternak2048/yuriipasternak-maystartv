@@ -1,25 +1,81 @@
 package com.yp.maystar.tv
 
-/**
- * External catalog rows belong to their source. The launcher never writes them
- * into the user's editable application groups.
- */
-data class ExternalProgram(val id: String, val title: String, val actionUri: String)
-data class ExternalChannel(val id: String, val name: String, val programs: List<ExternalProgram>)
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.media.tv.TvContract
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
+data class ExternalProgram(val id: String, val title: String, val actionUri: String, val artworkUri: String? = null)
+data class ExternalChannel(val id: String, val name: String, val programs: List<ExternalProgram>, val sourcePackage: String)
 sealed interface ExternalChannelResult {
     data object Unavailable : ExternalChannelResult
     data class Available(val channels: List<ExternalChannel>) : ExternalChannelResult
 }
+internal fun interface ExternalChannelProvider { suspend fun load(): ExternalChannelResult }
 
-internal fun interface ExternalChannelProvider {
-    suspend fun load(): ExternalChannelResult
+internal class SystemTvChannels(private val context: Context) : ExternalChannelProvider {
+    override suspend fun load(): ExternalChannelResult = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < 26) return@withContext ExternalChannelResult.Unavailable
+        try {
+            val resolver = context.contentResolver
+            val channels = mutableListOf<ExternalChannel>()
+            val cursor = resolver.query(TvContract.Channels.CONTENT_URI,
+                arrayOf("_id", "package_name", "display_name", "type"), null, null, null)
+                ?: return@withContext ExternalChannelResult.Unavailable
+            cursor.use {
+                while (it.moveToNext()) {
+                    val id = it.getLong(0)
+                    val pkg = it.getString(1) ?: continue
+                    val title = it.getString(2) ?: continue
+                    if (it.getString(3) != "TYPE_PREVIEW") continue
+                    val programs = readPrograms(TvContract.buildPreviewProgramsUriForChannel(id))
+                    channels += ExternalChannel("$pkg:$id", title, programs, pkg)
+                }
+            }
+            val watch = readWatchNext()
+            ExternalChannelResult.Available(channels + watch)
+        } catch (_: SecurityException) { ExternalChannelResult.Unavailable }
+          catch (_: IllegalArgumentException) { ExternalChannelResult.Unavailable }
+    }
+
+    private fun readPrograms(uri: Uri): List<ExternalProgram> {
+        val result = mutableListOf<ExternalProgram>()
+        context.contentResolver.query(uri, arrayOf("_id", "title", "intent_uri", "poster_art_uri"), null, null, null)?.use {
+            while (it.moveToNext()) {
+                val title = it.getString(1) ?: continue
+                val action = it.getString(2) ?: continue
+                result += ExternalProgram(it.getString(0), title, action, it.getString(3))
+            }
+        }
+        return result
+    }
+
+    private fun readWatchNext(): List<ExternalChannel> = try {
+        val groups = linkedMapOf<String, MutableList<ExternalProgram>>()
+        context.contentResolver.query(TvContract.WatchNextPrograms.CONTENT_URI,
+            arrayOf("_id", "title", "intent_uri", "poster_art_uri", "package_name"), null, null, null)?.use {
+            while (it.moveToNext()) {
+                val title = it.getString(1) ?: continue
+                val action = it.getString(2) ?: continue
+                val pkg = it.getString(4) ?: continue
+                groups.getOrPut(pkg) { mutableListOf() }.add(ExternalProgram(it.getString(0), title, action, it.getString(3)))
+            }
+        }
+        groups.map { (pkg, programs) -> ExternalChannel("watch-next:$pkg", pkg, programs, pkg) }
+    } catch (_: SecurityException) { emptyList() } catch (_: IllegalArgumentException) { emptyList() }
 }
 
-/**
- * Normal HOME candidates have no guaranteed cross-package access to preview rows
- * or Watch Next. Maystar publishes no rows of its own and requests no EPG access.
- */
-internal object SystemTvChannels : ExternalChannelProvider {
-    override suspend fun load() = ExternalChannelResult.Unavailable
-}
+internal fun openExternalProgram(context: Context, channel: ExternalChannel, program: ExternalProgram): Boolean =
+    try {
+        val intent = Intent.parseUri(program.actionUri, Intent.URI_INTENT_SCHEME).apply {
+            component = null
+            selector = null
+            setPackage(channel.sourcePackage)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+        true
+    } catch (_: Exception) { false }

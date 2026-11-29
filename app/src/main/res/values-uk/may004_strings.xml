@@ -1,0 +1,17 @@
+<resources>
+    <string name="may_appearance">Зовнішній вигляд</string>
+    <string name="may_about">Про застосунок</string>
+    <string name="may_grid">Відображення: сітка</string>
+    <string name="may_horizontal">Відображення: стрічка</string>
+    <string name="may_manual">Порядок: ручний</string>
+    <string name="may_alphabetical">Порядок: за алфавітом</string>
+    <string name="may_restore">Відновити %1$s</string>
+    <string name="may_remove">Прибрати %1$s</string>
+    <string name="may_up">Перемістити %1$s вгору</string>
+    <string name="may_down">Перемістити %1$s вниз</string>
+    <string name="may_add">Додати %1$s</string>
+    <string name="may_card_size">Розмір карток: %1$s</string>
+    <string name="may_motion">Анімація: %1$s</string>
+    <string name="may_ambient">Ембіент: %1$s</string>
+    <string name="may_no_channels">Немає доступних медіаканалів. Пристрій або постачальник контенту може обмежувати доступ.</string>
+</resources>
