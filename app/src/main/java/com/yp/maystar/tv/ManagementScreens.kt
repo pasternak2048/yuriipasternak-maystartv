@@ -110,7 +110,7 @@ internal fun ActionDialog(
     ) {
         Column(
             Modifier.widthIn(min = 345.dp, max = 490.dp).fillMaxHeight(0.8f)
-                .background(MaterialTheme.colorScheme.surface, Shape).border(1.dp, MaterialTheme.colorScheme.outline, Shape)
+                .background(MaterialTheme.colorScheme.surface, Shape).border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f), Shape)
                 .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

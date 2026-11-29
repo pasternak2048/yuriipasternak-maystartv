@@ -30,7 +30,6 @@ internal fun MaystarTheme(content: @Composable () -> Unit) {
         onSurface = tone(android.R.color.system_neutral1_50, Ice),
         surfaceVariant = tone(android.R.color.system_neutral2_800, Color(0xFF30474A)),
         onSurfaceVariant = tone(android.R.color.system_neutral2_100, Ice),
-        outline = tone(android.R.color.system_neutral2_400, Line),
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }
