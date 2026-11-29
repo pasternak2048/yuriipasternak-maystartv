@@ -71,7 +71,10 @@ internal class LauncherPackages(private val context: Context) {
                         .setComponent(ComponentName(packageName, entry.activityInfo.name))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 }
-            LauncherApp(packageName, label, banner, icon, targets)
+            LauncherApp(
+                packageName, label, banner, icon, targets,
+                canUninstall = preferred.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0,
+            )
         }.sortedWith { first, second ->
             collator.compare(first.label, second.label).takeIf { it != 0 }
                 ?: first.packageName.compareTo(second.packageName)

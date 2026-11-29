@@ -23,6 +23,15 @@ class MainActivity : ComponentActivity() {
     private val homeRequest = mutableIntStateOf(0)
     private val wifiName = mutableStateOf<String?>(null)
     private val wifiRefresh = MutableStateFlow(0)
+    private val channelPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        ViewModelProvider(this)[LauncherViewModel::class.java].refreshChannels()
+    }
+    private fun requestChannelAccess() {
+        if (checkSelfPermission(TV_LISTINGS_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            ViewModelProvider(this)[LauncherViewModel::class.java].refreshChannels()
+        } else channelPermission.launch(TV_LISTINGS_PERMISSION)
+    }
+
     private val wifiPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
@@ -43,6 +52,7 @@ class MainActivity : ComponentActivity() {
         val model = ViewModelProvider(this)[LauncherViewModel::class.java]
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.refreshChannels()
                 try {
                     wifiRefresh.collectLatest {
                         wifiName.value = null
@@ -68,6 +78,8 @@ class MainActivity : ComponentActivity() {
                 wifiName = wifiName.value,
                 requestWifiName = ::requestWifiName,
                 homeRequest = homeRequest.intValue,
+                refreshChannels = model::refreshChannels,
+                requestChannelAccess = ::requestChannelAccess,
             )
         }
     }

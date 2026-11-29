@@ -9,6 +9,7 @@ data class LauncherApp(
     val banner: Drawable?,
     val icon: Drawable?,
     internal val launchTargets: List<Intent> = emptyList(),
+    internal val canUninstall: Boolean = true,
 )
 
 enum class SortMode { MANUAL, ALPHABETICAL }
@@ -34,5 +35,6 @@ data class LauncherState(
     val config: LauncherConfig = LauncherConfig(),
     val loading: Boolean = true,
     val error: Boolean = false,
+    val channelsLoading: Boolean = false,
     val externalChannels: ExternalChannelResult = ExternalChannelResult.Unavailable,
 )

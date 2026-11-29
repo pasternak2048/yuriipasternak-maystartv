@@ -1,0 +1,35 @@
+<resources>
+<string name="may_home">Домашній екран</string>
+<string name="may_layout">Відображення застосунків</string>
+<string name="may_order">Порядок застосунків</string>
+<string name="may_add_channel">Додати канал</string>
+<string name="may_refresh_channels">Оновити канали</string>
+<string name="may_diagnostics">Діагностика джерел</string>
+<string name="may_size_label">Розмір карток</string>
+<string name="may_motion_label">Анімація</string>
+<string name="may_ambient_label">Ембіент</string>
+<string name="may_permission">TV Provider відмовив у доступі.</string>
+<string name="may_api">Канали потребують Android 8 або новішого.</string>
+<string name="may_query">Помилка запиту TV Provider.</string>
+<string name="may_channel_count">Канали: %1$d · Елементи: %2$d</string>
+<string name="may_system_shortcuts">Системні ярлики · Maystar TV</string>
+<string name="may_all_settings">Усі системні налаштування</string>
+<string name="may_wifi">Wi-Fi</string>
+<string name="may_bluetooth">Bluetooth</string>
+<string name="may_display">Зображення</string>
+<string name="may_sound">Звук</string>
+<string name="may_accessibility">Спеціальні можливості</string>
+<string name="may_screensaver">Заставка</string>
+<string name="may_grant_channels">Дозволити доступ до телеканалів</string>
+<string name="may_apps_short">Застосунки</string>
+<string name="may_appearance_short">Оформлення</string>
+<string name="may_about_short">Про Maystar</string>
+<string name="may_dashboard_unavailable">Панель Google TV недоступна</string>
+<string name="may_dashboard_explanation">Пристрій не надає Maystar доступу до оригінальної панелі. Скористайтеся системною кнопкою пульта або відкрийте повні налаштування Android.</string>
+    <string name="may_home_short">Екран</string>
+<string name="may_move_app">Перемістити</string>
+<string name="may_popup_hide">Приховати</string>
+<string name="may_popup_info">Відомості</string>
+<string name="may_popup_uninstall">Видалити</string>
+<string name="may_move_hint">Стрілки: перемістити · OK: зберегти · Назад: скасувати</string>
+</resources>

@@ -55,9 +55,20 @@ internal class LauncherViewModel(application: Application) : AndroidViewModel(ap
                 setState { it.copy(config = config) }
             }
         }
-        viewModelScope.launch {
-            val channels = withContext(Dispatchers.IO) { externalProvider.load() }
-            setState { it.copy(externalChannels = channels) }
+    }
+
+    private var channelJob: kotlinx.coroutines.Job? = null
+
+    fun refreshChannels() {
+        if (channelJob?.isActive == true) return
+        channelJob = viewModelScope.launch {
+            setState { it.copy(channelsLoading = true) }
+            try {
+                val channels = withContext(Dispatchers.IO) { externalProvider.load() }
+                setState { it.copy(externalChannels = channels) }
+            } finally {
+                setState { it.copy(channelsLoading = false) }
+            }
         }
     }
 

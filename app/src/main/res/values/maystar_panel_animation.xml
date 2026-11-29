@@ -1,0 +1,6 @@
+<resources>
+    <style name="MaystarPanelWindowAnimation">
+        <item name="android:windowEnterAnimation">@anim/maystar_panel_enter</item>
+        <item name="android:windowExitAnimation">@anim/maystar_panel_exit</item>
+    </style>
+</resources>

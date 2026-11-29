@@ -1,0 +1,3 @@
+# Interaction polish
+
+Settings tiles and header icons no longer scale on focus. App artwork geometry and opacity are constant; removed combinedClickable indication, immediate focus outline only. Anchored focusable popup replaces AppOptions center dialog. Move mode previews swaps via D-pad; OK commits manual order, Back discards; hidden slots preserved. Both layouts supported. Native panel window animation resources and transition mechanism intentionally unchanged. Build and TV tests pending. Check popup placement near viewport edges, long press release, rapid moves across rows/offscreen, cancel, persistence, artwork brightness, and focus clipping. Added pure move helper tests.

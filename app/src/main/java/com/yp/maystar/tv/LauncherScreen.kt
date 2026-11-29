@@ -27,7 +27,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,6 +61,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -87,8 +96,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Button
 import androidx.tv.material3.IconButton
 
-private data class HomeSection(val id: String, val title: String, val apps: List<LauncherApp>)
-
 @Composable
 fun LauncherScreen(
     state: LauncherState,
@@ -101,17 +108,26 @@ fun LauncherScreen(
     wifiName: String?,
     requestWifiName: () -> Unit,
     homeRequest: Int = 0,
+    refreshChannels: () -> Unit = {},
+    requestChannelAccess: () -> Unit = {},
 ) {
     val config = state.config
     val settings = config.settings
     val context = LocalContext.current
     var panel by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LauncherApp?>(null) }
+    var selectedBounds by remember { mutableStateOf<Rect?>(null) }
+    val appBounds = remember { mutableMapOf<String, Rect>() }
+    var movingId by remember { mutableStateOf<String?>(null) }
+    var draftOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+    var submittedOrder by remember { mutableStateOf<List<String>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var lastApp by rememberSaveable { mutableStateOf("") }
     var restoreApp by remember { mutableStateOf<String?>(null) }
     val settingsFocus = remember { FocusRequester() }
     val appRequester = remember { FocusRequester() }
+    val activation = remember { TileActivation() }
+    val moveOwner = remember { Any() }
     var restoreSettings by remember { mutableStateOf(true) }
     var artworkFocus by remember { mutableStateOf<FocusedArtwork?>(null) }
     val trackFocus: (Any, LauncherApp?) -> Unit = remember {
@@ -124,6 +140,48 @@ fun LauncherScreen(
         val visible = state.apps.filterNot { it.packageName in config.hiddenApps }
         if (config.sort == SortMode.MANUAL) rankedApps(visible, config.manualOrder) else visible
     }
+    val displayedApps = remember(apps, movingId, draftOrder, submittedOrder) {
+        val order = if (movingId != null) draftOrder else submittedOrder
+        if (order == null) apps else rankedApps(apps, order)
+    }
+    LaunchedEffect(apps, config.sort, submittedOrder, state.error) {
+        val pending = submittedOrder ?: return@LaunchedEffect
+        if (state.error || config.sort == SortMode.MANUAL && rankedApps(apps, pending) == apps) {
+            submittedOrder = null
+        }
+    }
+    fun showOptions(app: LauncherApp) {
+        selectedBounds = appBounds[app.packageName]
+        selected = app
+    }
+    fun beginMove(app: LauncherApp) {
+        draftOrder = rankedApps(apps, submittedOrder.orEmpty()).map(LauncherApp::packageName)
+        movingId = app.packageName
+        selected = null
+        restoreApp = app.packageName
+    }
+    fun finishMove(save: Boolean) {
+        val id = movingId ?: return
+        if (save) {
+            val result = rankedApps(apps, draftOrder).map(LauncherApp::packageName)
+            submittedOrder = result
+            update { current ->
+                current.copy(
+                    sort = SortMode.MANUAL,
+                    manualOrder = mergeVisibleDraft(current.manualOrder, result),
+                )
+            }
+        }
+        activation.abandon(moveOwner)
+        movingId = null
+        draftOrder = emptyList()
+        restoreApp = id
+    }
+    BackHandler(enabled = movingId != null) { finishMove(false) }
+    LaunchedEffect(apps, movingId) {
+        val id = movingId ?: return@LaunchedEffect
+        if (apps.none { it.packageName == id }) finishMove(false)
+    }
     val channels = (state.externalChannels as? ExternalChannelResult.Available)?.channels.orEmpty()
     val enabled = config.contentOrder.mapNotNull { id -> channels.firstOrNull { it.id == id } }
         .filter { it.programs.isNotEmpty() }
@@ -131,79 +189,182 @@ fun LauncherScreen(
     fun closeOptions() { selected = null; restoreApp = lastApp }
     fun openApp(app: LauncherApp) { if (!launch(app)) failed = true }
     LaunchedEffect(homeRequest) {
-        if (homeRequest > 0) { panel = false; selected = null; failed = false; restoreSettings = true }
+        if (homeRequest > 0) {
+            panel = false
+            selected = null
+            if (movingId != null) finishMove(false)
+            restoreApp = null
+            failed = false
+            restoreSettings = true
+        }
     }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Ice, background = InkBlack,
-        surface = Tile, onSurface = Ice, onBackground = Ice)) {
-        CompositionLocalProvider(LocalMotion provides settings.animation, LocalAppFocus provides trackFocus) {
+    MaystarTheme {
+        CompositionLocalProvider(
+            LocalMotion provides settings.animation,
+            LocalAppFocus provides trackFocus,
+            LocalTileActivation provides activation,
+        ) {
             Box(Modifier.fillMaxSize()) {
                 AmbientBackdrop({ artworkFocus }, !panel && selected == null && !failed, settings.ambient)
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val columns = ((maxWidth - LauncherDesign.horizontalInset * 2 + LauncherDesign.cardGap) /
-                        (LauncherDesign.cardWidth(settings.cardSize) + LauncherDesign.cardGap)).toInt().coerceAtLeast(1)
-                    val rows = remember(apps, columns, settings.grid) { if (settings.grid) apps.chunked(columns) else listOf(apps) }
-                    val list = rememberLazyListState()
-                    LaunchedEffect(restoreApp, settings.grid, rows) {
-                        val target = restoreApp ?: return@LaunchedEffect
-                        val index = rows.indexOfFirst { row -> row.any { it.packageName == target } }
-                        if (index >= 0) {
-                            val item = if (settings.grid) index + 2 else 2
-                            if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
-                        } else { restoreApp = null; restoreSettings = true }
+                    val available = (maxWidth - LauncherDesign.horizontalInset * 2).coerceAtLeast(1.dp)
+                    val nominal = LauncherDesign.cardWidth(settings.cardSize)
+                    val columns = adaptiveAppColumns(available.value, nominal.value, LauncherDesign.cardGap.value)
+                    val gridWidth = minOf(nominal, ((available - LauncherDesign.cardGap * (columns - 1)) / columns).coerceAtLeast(1.dp))
+                    val grid = rememberLazyGridState()
+                    val rail = rememberLazyListState()
+
+                    fun revealMove(destination: Int) {
+                        if (settings.grid) {
+                            val layout = grid.layoutInfo
+                            val visible = layout.visibleItemsInfo.filter {
+                                it.index <= apps.size && it.offset.y >= layout.viewportStartOffset &&
+                                    it.offset.y + it.size.height <= layout.viewportEndOffset
+                            }.map { it.index }
+                            viewportScrollAnchor(destination + 1, visible, columns, leadingFullSpan = 1)
+                                ?.let { grid.requestScrollToItem(it) }
+                        } else {
+                            val layout = rail.layoutInfo
+                            val visible = layout.visibleItemsInfo.filter {
+                                it.offset >= layout.viewportStartOffset && it.offset + it.size <= layout.viewportEndOffset
+                            }.map { it.index }
+                            viewportScrollAnchor(destination, visible)?.let { rail.requestScrollToItem(it) }
+                        }
                     }
-                    LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(LauncherDesign.rowGap)) {
-                        item("header") {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = LauncherDesign.horizontalInset, vertical = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+
+                    fun moveKey(key: KeyEvent): Boolean {
+                        val id = movingId ?: return false
+                        val direction = when (key.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> MoveDirection.LEFT
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> MoveDirection.RIGHT
+                            KeyEvent.KEYCODE_DPAD_UP -> MoveDirection.UP
+                            KeyEvent.KEYCODE_DPAD_DOWN -> MoveDirection.DOWN
+                            else -> null
+                        }
+                        if (direction != null) {
+                            if (key.action == KeyEvent.ACTION_DOWN) {
+                                val current = rankedApps(apps, draftOrder).map(LauncherApp::packageName)
+                                val next = reorderAppDraft(current, id, direction, if (settings.grid) columns else 0)
+                                if (next != current) {
+                                    revealMove(next.indexOf(id))
+                                    draftOrder = next
+                                }
+                            }
+                            return true
+                        }
+                        val press = key.activationPress() ?: return false
+                        when (key.action) {
+                            KeyEvent.ACTION_DOWN -> activation.down(press, moveOwner, key.repeatCount)
+                            KeyEvent.ACTION_UP -> if (activation.up(press, moveOwner, key.isCanceled)) finishMove(true)
+                        }
+                        return true
+                    }
+
+                    LaunchedEffect(restoreApp, settings.grid) {
+                        val target = restoreApp ?: return@LaunchedEffect
+                        val index = displayedApps.indexOfFirst { it.packageName == target }
+                        if (index < 0) {
+                            restoreApp = null
+                            restoreSettings = true
+                        } else {
+                            val item = if (settings.grid) index + 1 else 1
+                            if (grid.layoutInfo.visibleItemsInfo.none { it.index == item }) grid.scrollToItem(item)
+                        }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if (settings.grid) columns else 1),
+                        state = grid,
+                        modifier = Modifier.onPreviewKeyEvent { moveKey(it.nativeKeyEvent) },
+                        contentPadding = PaddingValues(
+                            start = LauncherDesign.horizontalInset,
+                            end = LauncherDesign.horizontalInset,
+                            bottom = 24.dp,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap),
+                        verticalArrangement = Arrangement.spacedBy(LauncherDesign.rowGap),
+                    ) {
+                        item("header", span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Box(Modifier.weight(1f)) {
-                                    if (wifiName == null) Button(onClick = requestWifiName) { Text(stringResource(R.string.network_label)) }
-                                    else Text(wifiName, color = Ice)
+                                    if (movingId != null) {
+                                        Text(
+                                            stringResource(R.string.may_move_hint),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    } else if (wifiName == null) {
+                                        Button(onClick = requestWifiName) { Text(stringResource(R.string.network_label)) }
+                                    } else Text(wifiName, color = MaterialTheme.colorScheme.onBackground)
                                 }
                                 if (settings.clock) Clock()
                                 RequestFocus(restoreSettings, settingsFocus) { restoreSettings = false }
-                                IconButton(onClick = { panel = true }, modifier = Modifier.focusRequester(settingsFocus)) {
-                                    Image(painterResource(R.drawable.launcher_gear), stringResource(R.string.launcher_preferences), Modifier.size(24.dp))
+                                HeaderControl(R.drawable.may_tune, R.string.launcher_preferences, Modifier.focusRequester(settingsFocus)) {
+                                    if (movingId == null) panel = true
+                                }
+                                HeaderControl(R.drawable.may_settings, R.string.system_settings) {
+                                    if (movingId == null && !systemSettings()) failed = true
                                 }
                             }
                         }
-                        item("apps-title") {
-                            Text(stringResource(R.string.all_apps), Modifier.padding(horizontal = LauncherDesign.horizontalInset),
-                                style = MaterialTheme.typography.titleLarge)
-                        }
-                        if (apps.isEmpty()) item("empty") {
-                            Text(stringResource(if (state.loading) R.string.loading_apps else if (state.error) R.string.load_error else R.string.empty_apps),
-                                Modifier.padding(horizontal = LauncherDesign.horizontalInset))
+                        if (apps.isEmpty()) {
+                            item("empty", span = { GridItemSpan(maxLineSpan) }) {
+                                val label = when {
+                                    state.loading -> R.string.loading_apps
+                                    state.error -> R.string.load_error
+                                    else -> R.string.empty_apps
+                                }
+                                Text(stringResource(label))
+                            }
                         } else if (settings.grid) {
-                            items(rows.size, key = { "grid-$it" }) { index ->
-                                Row(Modifier.fillMaxWidth().padding(horizontal = LauncherDesign.horizontalInset, vertical = LauncherDesign.cardGutter),
-                                    horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap)) {
-                                    rows[index].forEach { app ->
-                                        androidx.compose.runtime.key(app.packageName) {
-                                            val active = restoreApp == app.packageName
-                                            RequestFocus(active, appRequester) { restoreApp = null }
-                                            AppCard(app, settings.cardSize, Modifier.conditionalRequester(active, appRequester),
-                                                onFocused = { lastApp = app.packageName }, open = { openApp(app) }, options = { selected = app })
-                                        }
-                                    }
-                                }
+                            items(displayedApps, key = { "app:${it.packageName}" }) { app ->
+                                val active = restoreApp == app.packageName
+                                RequestFocus(active, appRequester) { restoreApp = null }
+                                AppCard(
+                                    app, settings.cardSize,
+                                    Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
+                                        placementSpec = if (movingId != null && settings.animation != 0) spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ) else null)
+                                        .conditionalRequester(active, appRequester)
+                                        .onGloballyPositioned { appBounds[app.packageName] = it.boundsInWindow() },
+                                    onFocused = { lastApp = app.packageName },
+                                    open = { if (movingId == null) openApp(app) },
+                                    options = { if (movingId == null) showOptions(app) },
+                                    width = gridWidth,
+                                    moving = movingId == app.packageName,
+                                )
                             }
-                        } else item("apps-row") {
-                            HomeAppRow(HomeSection("all", "", apps), settings.cardSize, restoreApp, appRequester,
-                                { restoreApp = null }, { lastApp = it }, ::openApp, { selected = it })
+                        } else {
+                            item("apps-row", span = { GridItemSpan(maxLineSpan) }) {
+                                HomeAppRow(
+                                    displayedApps, settings.cardSize, rail, restoreApp, appRequester,
+                                    { restoreApp = null }, { lastApp = it }, { if (movingId == null) openApp(it) },
+                                    { if (movingId == null) showOptions(it) }, movingId,
+                                    { id, rect -> appBounds[id] = rect },
+                                )
+                            }
                         }
-                        items(enabled, key = ExternalChannel::id) { channel ->
-                            MediaChannelRow(channel) { program ->
-                                if (!openExternalProgram(context, channel, program)) failed = true
+                        items(enabled, key = { "channel:${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { channel ->
+                            MediaChannelRow(
+                                channel,
+                                state.apps.firstOrNull { it.packageName == channel.sourcePackage },
+                                horizontalInset = 0.dp,
+                            ) { program ->
+                                if (movingId == null && !openExternalProgram(context, channel, program)) failed = true
                             }
                         }
                     }
                 }
             }
-            if (panel) SettingsPanel(state, update, ::closePanel, { closePanel(); if (!systemSettings()) failed = true },
-                { closePanel(); if (!systemAccount()) failed = true })
+            if (panel) SettingsPanel(state, update, ::closePanel, refreshChannels, requestChannelAccess)
             selected?.let { app ->
-                AppOptions(app, apps, config, update, ::closeOptions, { openApp(app) },
+                AppOptions(app, selectedBounds, !state.loading && apps.size > 1, update, ::closeOptions, { beginMove(app) }, { openApp(app) },
                     { if (!appInfo(app)) failed = true }, { if (!uninstall(app)) failed = true })
             }
             if (failed) ActionDialog(stringResource(R.string.action_unavailable), { failed = false },
@@ -222,26 +383,29 @@ private fun Clock() {
             delay(60_000L - now % 60_000L)
         }
     }
-    Text(DateFormat.getTimeFormat(context).format(Date(now)), color = SecondaryInk,
+    Text(DateFormat.getTimeFormat(context).format(Date(now)), color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.titleSmall, maxLines = 1)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeAppRow(
-    section: HomeSection,
+    apps: List<LauncherApp>,
     size: Int,
+    state: LazyListState,
     target: String?,
     requester: FocusRequester,
     settle: () -> Unit,
     focused: (String) -> Unit,
     launch: (LauncherApp) -> Unit,
     options: (LauncherApp) -> Unit,
+    movingId: String?,
+    positioned: (String, Rect) -> Unit,
 ) {
+    val motion = LocalMotion.current
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        val state = rememberLazyListState()
         LaunchedEffect(target) {
-            val index = section.apps.indexOfFirst { it.packageName == target }
+            val index = apps.indexOfFirst { it.packageName == target }
             if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index }) {
                 state.scrollToItem(index)
             }
@@ -259,16 +423,23 @@ private fun HomeAppRow(
                 state = state,
                 modifier = Modifier.focusRestorer().focusGroup(),
                 contentPadding = PaddingValues(
-                    horizontal = LauncherDesign.horizontalInset, vertical = LauncherDesign.cardGutter,
+                    vertical = LauncherDesign.cardGutter,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap),
             ) {
-                items(section.apps, key = LauncherApp::packageName) { app ->
+                items(apps, key = LauncherApp::packageName) { app ->
                     val active = target == app.packageName
                     RequestFocus(active, requester, settle)
                     AppCard(
                         app, size,
-                        modifier = Modifier.conditionalRequester(active, requester),
+                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
+                            placementSpec = if (movingId != null && motion != 0) spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ) else null)
+                            .conditionalRequester(active, requester)
+                            .onGloballyPositioned { positioned(app.packageName, it.boundsInWindow()) },
+                        moving = movingId == app.packageName,
                         onFocused = { focused(app.packageName) },
                         open = { launch(app) },
                         options = { options(app) },
@@ -319,10 +490,22 @@ internal fun FocusTile(
     isAppCard: Boolean = false,
     longClickLabel: String? = null,
     focusChanged: (Boolean) -> Unit = {},
+    moving: Boolean = false,
+    containerShape: androidx.compose.ui.graphics.Shape = Shape,
     content: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val activation = remember { TileActivation() }
+    val focusInk = MaterialTheme.colorScheme.primary
+    val raisedFill = MaterialTheme.colorScheme.surfaceVariant
+    val activation = LocalTileActivation.current ?: remember { TileActivation() }
+    val owner = remember { Any() }
+    val timers = remember { mutableMapOf<ActivationPress, Job>() }
+    fun clearActivation() {
+        timers.values.forEach { it.cancel() }
+        timers.clear()
+        activation.abandon(owner)
+    }
+    DisposableEffect(activation, owner) { onDispose { clearActivation() } }
     val scope = rememberCoroutineScope()
     val click by rememberUpdatedState(onClick)
     val longClick by rememberUpdatedState(onLongClick)
@@ -337,17 +520,14 @@ internal fun FocusTile(
         ),
         label = "tile focus progress",
     )
-    val scaleDelta = when {
-        motion == 0 -> 0f
-        isAppCard && motion == 2 -> 0.045f
-        isAppCard -> 0.03f
-        else -> 0f
-    }
+    // Artwork must not change brightness, scale or opacity on focus.
+    val scaleDelta = 0f
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
             .onFocusChanged {
                 if (focused != it.isFocused) {
-                    if (!it.isFocused) activation.clear()
+                    if (!it.isFocused) clearActivation()
                     focused = it.isFocused
                     focusChanged(it.isFocused)
                     if (it.isFocused) onFocused()
@@ -355,40 +535,32 @@ internal fun FocusTile(
             }
             .onPreviewKeyEvent { event ->
                 val key = event.nativeKeyEvent
-                if (key.keyCode != KeyEvent.KEYCODE_DPAD_CENTER &&
-                    key.keyCode != KeyEvent.KEYCODE_ENTER &&
-                    key.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER
-                ) return@onPreviewKeyEvent false
-
+                val press = key.activationPress() ?: return@onPreviewKeyEvent false
+                val timeout = ViewConfiguration.getLongPressTimeout().toLong()
+                fun fireLong() {
+                    val action = longClick ?: return
+                    if (activation.longPress(press, owner)) action()
+                }
                 when (key.action) {
                     KeyEvent.ACTION_DOWN -> {
-                        if (key.repeatCount == 0 && activation.keyCode == null) {
-                            activation.keyCode = key.keyCode
-                            if (longClick != null) {
-                                activation.timer = scope.launch {
-                                    delay(ViewConfiguration.getLongPressTimeout().toLong())
-                                    activation.longPress(longClick)
-                                }
-                            }
-                        } else if (activation.keyCode == key.keyCode && key.isLongPress) {
-                            activation.longPress(longClick)
+                        if (activation.down(press, owner, key.repeatCount) && longClick != null) {
+                            timers[press] = scope.launch { delay(timeout); fireLong() }
+                        } else if (key.isLongPress) {
+                            fireLong()
                         }
                     }
                     KeyEvent.ACTION_UP -> {
-                        if (activation.keyCode == key.keyCode && !key.isCanceled &&
-                            key.eventTime - key.downTime >= ViewConfiguration.getLongPressTimeout()
-                        ) activation.longPress(longClick)
-                        val shortPress = activation.keyCode == key.keyCode &&
-                            !activation.firedLongPress && !key.isCanceled
-                        if (activation.keyCode == key.keyCode) activation.clear()
-                        if (shortPress) click()
+                        timers.remove(press)?.cancel()
+                        if (!key.isCanceled && key.eventTime - key.downTime >= timeout) fireLong()
+                        if (activation.up(press, owner, key.isCanceled)) click()
                     }
                 }
-                // A held key can outlive this tile's focus and reach a newly opened dialog.
                 true
             }
             .zIndex(if (focused) 1f else 0f)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
                 onLongClickLabel = longClickLabel ?: if (onLongClick != null) stringResource(R.string.app_options) else null,
@@ -405,7 +577,7 @@ internal fun FocusTile(
                     val scale = 1f + scaleDelta * focusProgress.value.coerceIn(0f, 1f)
                     scaleX = scale
                     scaleY = scale
-                    shape = Shape
+                    shape = containerShape
                     clip = true
                 },
             contentAlignment = Alignment.CenterStart,
@@ -416,14 +588,14 @@ internal fun FocusTile(
                 val progress = if (motion == 0) {
                     if (focused) 1f else 0f
                 } else focusProgress.value.coerceIn(0f, 1f)
-                drawRect(if (isAppCard) fill else lerp(fill, RaisedTile, progress))
+                drawRect(if (isAppCard) fill else lerp(fill, raisedFill, progress))
             })
             content()
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer {
-                        alpha = if (motion == 0) {
-                            if (focused) 1f else 0f
+                        alpha = if (isAppCard || motion == 0) {
+                            if (focused || moving) 1f else 0f
                         } else focusProgress.value.coerceIn(0f, 1f)
                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                     }
@@ -434,38 +606,18 @@ internal fun FocusTile(
                             (size.width - backing).coerceAtLeast(0f),
                             (size.height - backing).coerceAtLeast(0f),
                         )
-                        val radius = CornerRadius(11.dp.toPx())
+                        val radius = CornerRadius((if (isAppCard) 11.dp else 9.dp).toPx())
                         drawRoundRect(
                             color = InkBlack, topLeft = inset, size = outlineSize,
                             cornerRadius = radius, style = Stroke(backing),
                         )
                         drawRoundRect(
-                            color = Ice, topLeft = inset, size = outlineSize,
-                            cornerRadius = radius, style = Stroke(LauncherDesign.focusStroke.toPx()),
+                            color = focusInk, topLeft = inset, size = outlineSize,
+                            cornerRadius = radius, style = Stroke((if (moving) 3.dp else LauncherDesign.focusStroke).toPx()),
                         )
                     },
             )
         }
-    }
-}
-
-private class TileActivation {
-    var keyCode: Int? = null
-    var timer: Job? = null
-    var firedLongPress = false
-        private set
-
-    fun longPress(action: (() -> Unit)?) {
-        if (keyCode == null || firedLongPress || action == null) return
-        firedLongPress = true
-        action()
-    }
-
-    fun clear() {
-        timer?.cancel()
-        timer = null
-        keyCode = null
-        firedLongPress = false
     }
 }
 
@@ -477,6 +629,8 @@ internal fun AppCard(
     onFocused: () -> Unit = {},
     open: () -> Unit,
     options: () -> Unit,
+    width: androidx.compose.ui.unit.Dp = LauncherDesign.cardWidth(size),
+    moving: Boolean = false,
 ) {
     val owner = remember { Any() }
     val trackFocus = LocalAppFocus.current
@@ -494,13 +648,14 @@ internal fun AppCard(
     val asset = artwork
     val banner = asset?.image?.takeIf { asset.isBanner }
     FocusTile(
-        modifier.width(LauncherDesign.cardWidth(size)).aspectRatio(LauncherDesign.cardRatio)
+        modifier.width(width).aspectRatio(LauncherDesign.cardRatio)
             .semantics { if (banner != null) contentDescription = app.label },
-        fill = Tile,
+        fill = MaterialTheme.colorScheme.surface,
         onFocused = onFocused,
         onLongClick = options,
         onClick = open,
         isAppCard = true,
+        moving = moving,
         focusChanged = { focused ->
             isFocused = focused
             trackFocus(owner, app.takeIf { focused })
@@ -523,7 +678,7 @@ internal fun AppCard(
                     }
                     Text(
                         app.label, Modifier.padding(top = 4.dp),
-                        color = if (asset == null && app.banner != null) SecondaryInk else Ice,
+                        color = if (asset == null && app.banner != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelMedium,
                     )
