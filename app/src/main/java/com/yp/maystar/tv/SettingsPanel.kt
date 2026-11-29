@@ -28,82 +28,101 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+import androidx.compose.ui.res.painterResource
+import androidx.tv.material3.Icon
+
+private data class Preference(val id: String, val icon: Int, val title: String, val detail: String = "", val action: () -> Unit)
+
 @Composable
 internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> LauncherConfig) -> Unit,
-    dismiss: () -> Unit, system: () -> Unit, account: () -> Unit) {
+    dismiss: () -> Unit, refresh: () -> Unit) {
     var page by remember { mutableStateOf("root") }
-    val request = remember { FocusRequester() }
     val config = state.config
     val settings = config.settings
     val channels = (state.externalChannels as? ExternalChannelResult.Available)?.channels.orEmpty()
-    val actions = mutableListOf<MenuAction>()
-    @Composable fun add(id: String, label: Int, run: () -> Unit) { actions.add(MenuAction(id, stringResource(label), run)) }
+    val entries = mutableListOf<Preference>()
+    @Composable fun add(id: String, icon: Int, label: Int, detail: String = "", action: () -> Unit) {
+        entries += Preference(id, icon, stringResource(label), detail, action)
+    }
     fun change(f: (LauncherSettings) -> LauncherSettings) { update { it.copy(settings = f(it.settings)) } }
-    when (page) {
+    fun back() { page = when(page) { "root" -> { dismiss(); "root" }; "hidden", "layout", "order" -> "apps"; "discover", "diagnostics" -> "channels"; "size", "motion", "ambient" -> "appearance"; else -> "root" } }
+    val sizes = listOf(R.string.compact, R.string.standard, R.string.large)
+    val motion = listOf(R.string.motion_off, R.string.motion_subtle, R.string.motion_full)
+    val ambient = listOf(R.string.off, R.string.ambient_subtle, R.string.ambient_medium, R.string.ambient_strong)
+    when(page) {
         "root" -> {
-            add("apps", R.string.all_apps) { page = "apps" }
-            add("channels", R.string.channels) { page = "channels" }
-            add("appearance", R.string.may_appearance) { page = "appearance" }
-            add("system", R.string.system_settings, system)
-            add("account", R.string.system_accounts, account)
-            add("about", R.string.may_about) { page = "about" }
+            add("apps", R.drawable.may_apps, R.string.all_apps, stringResource(if(settings.grid) R.string.may_grid else R.string.may_horizontal)) { page = "apps" }
+            add("channels", R.drawable.may_channels, R.string.channels, config.contentOrder.size.toString()) { page = "channels" }
+            add("appearance", R.drawable.may_palette, R.string.may_appearance) { page = "appearance" }
+            add("home", R.drawable.may_home, R.string.may_home) { page = "home" }
+            add("about", R.drawable.may_info, R.string.may_about) { page = "about" }
         }
         "apps" -> {
-            add("layout", if (settings.grid) R.string.may_grid else R.string.may_horizontal) { change { it.copy(grid = !it.grid) } }
-            add("sort", if (config.sort == SortMode.MANUAL) R.string.may_manual else R.string.may_alphabetical) {
-                update { it.copy(sort = if (it.sort == SortMode.MANUAL) SortMode.ALPHABETICAL else SortMode.MANUAL) }
-            }
-            add("hidden", R.string.hidden_apps) { page = "hidden" }
+            add("layout", R.drawable.may_apps, R.string.may_layout, stringResource(if(settings.grid) R.string.may_grid else R.string.may_horizontal)) { page = "layout" }
+            add("order", R.drawable.may_tune, R.string.may_order, stringResource(if(config.sort == SortMode.MANUAL) R.string.may_manual else R.string.may_alphabetical)) { page = "order" }
+            add("hidden", R.drawable.may_apps, R.string.hidden_apps) { page = "hidden" }
+        }
+        "layout" -> listOf(false to R.string.may_horizontal, true to R.string.may_grid).forEach { (grid, label) ->
+            add("layout:$grid", if(settings.grid == grid) R.drawable.may_checked else R.drawable.may_unchecked, label) { change { it.copy(grid = grid) } }
+        }
+        "order" -> listOf(SortMode.MANUAL to R.string.may_manual, SortMode.ALPHABETICAL to R.string.may_alphabetical).forEach { (sort, label) ->
+            add(sort.name, if(config.sort == sort) R.drawable.may_checked else R.drawable.may_unchecked, label) { update { it.copy(sort = sort) } }
         }
         "hidden" -> state.apps.filter { it.packageName in config.hiddenApps }.forEach { app ->
-            actions += MenuAction(app.packageName, stringResource(R.string.may_restore, app.label)) {
-                update { it.copy(hiddenApps = it.hiddenApps - app.packageName) }
-            }
+            entries += Preference(app.packageName, R.drawable.may_add, app.label, stringResource(R.string.show_app)) { update { it.copy(hiddenApps = it.hiddenApps - app.packageName) } }
         }
         "channels" -> {
-            config.contentOrder.forEach { id ->
+            add("discover", R.drawable.may_add, R.string.may_add_channel) { page = "discover"; refresh() }
+            add("refresh", R.drawable.may_refresh, R.string.may_refresh_channels, if(state.channelsLoading) stringResource(R.string.loading_apps) else "") { refresh() }
+            add("diagnostics", R.drawable.may_info, R.string.may_diagnostics) { page = "diagnostics" }
+            config.contentOrder.forEachIndexed { index, id ->
                 val title = channels.firstOrNull { it.id == id }?.name ?: id
-                actions += MenuAction("remove:$id", stringResource(R.string.may_remove, title)) { update { it.copy(contentOrder = it.contentOrder - id) } }
-                for ((step, label) in listOf(-1 to R.string.may_up, 1 to R.string.may_down)) {
-                    if (config.contentOrder.indexOf(id) + step in config.contentOrder.indices) {
-                        actions += MenuAction("move:$step:$id", stringResource(label, title)) {
-                            update { it.copy(contentOrder = moveInVisibleOrder(it.contentOrder, id, step, it.contentOrder.toSet())) }
-                        }
-                    }
+                entries += Preference("remove:$id", R.drawable.may_remove, stringResource(R.string.may_remove, title)) { update { it.copy(contentOrder = it.contentOrder - id) } }
+                for ((step, label) in listOf(-1 to R.string.may_up, 1 to R.string.may_down)) if(index + step in config.contentOrder.indices) {
+                    entries += Preference("move:$step:$id", R.drawable.may_tune, stringResource(label, title)) { update { it.copy(contentOrder = moveInVisibleOrder(it.contentOrder, id, step, it.contentOrder.toSet())) } }
                 }
             }
-            channels.filterNot { it.id in config.contentOrder }.forEach { channel ->
-                actions += MenuAction("add:${channel.id}", stringResource(R.string.may_add, channel.name)) {
-                    update { it.copy(contentOrder = (it.contentOrder + channel.id).distinct()) }
-                }
-            }
+        }
+        "discover" -> channels.filterNot { it.id in config.contentOrder }.filter { it.programs.isNotEmpty() }.forEach { channel ->
+            val source = state.apps.firstOrNull { it.packageName == channel.sourcePackage }?.label ?: channel.sourcePackage
+            entries += Preference(channel.id, R.drawable.may_add, channel.name, source) { update { it.copy(contentOrder = (it.contentOrder + channel.id).distinct()) } }
         }
         "appearance" -> {
-            val sizes = listOf(R.string.compact, R.string.standard, R.string.large)
-            val motion = listOf(R.string.motion_off, R.string.motion_subtle, R.string.motion_full)
-            val ambient = listOf(R.string.off, R.string.ambient_subtle, R.string.ambient_medium, R.string.ambient_strong)
-            actions += MenuAction("size", stringResource(R.string.may_card_size, stringResource(sizes[settings.cardSize]))) { change { it.copy(cardSize = (it.cardSize + 1) % 3) } }
-            actions += MenuAction("motion", stringResource(R.string.may_motion, stringResource(motion[settings.animation]))) { change { it.copy(animation = (it.animation + 1) % 3) } }
-            actions += MenuAction("ambient", stringResource(R.string.may_ambient, stringResource(ambient[settings.ambient]))) { change { it.copy(ambient = (it.ambient + 1) % 4) } }
-            actions += MenuAction("clock", stringResource(R.string.clock) + ": " + stringResource(if (settings.clock) R.string.on else R.string.off)) { change { it.copy(clock = !it.clock) } }
+            add("size", R.drawable.may_apps, R.string.may_size_label, stringResource(sizes[settings.cardSize])) { page = "size" }
+            add("motion", R.drawable.may_tune, R.string.may_motion_label, stringResource(motion[settings.animation])) { page = "motion" }
+            add("ambient", R.drawable.may_palette, R.string.may_ambient_label, stringResource(ambient[settings.ambient])) { page = "ambient" }
         }
+        "size", "motion", "ambient" -> {
+            val choices = when(page) { "size" -> sizes; "motion" -> motion; else -> ambient }
+            val current = when(page) { "size" -> settings.cardSize; "motion" -> settings.animation; else -> settings.ambient }
+            choices.forEachIndexed { index, label ->
+                add("choice:$index", if(current == index) R.drawable.may_checked else R.drawable.may_unchecked, label) {
+                    change { when(page) { "size" -> it.copy(cardSize = index); "motion" -> it.copy(animation = index); else -> it.copy(ambient = index) } }
+                }
+            }
+        }
+        "home" -> add("clock", if(settings.clock) R.drawable.may_checked else R.drawable.may_unchecked, R.string.clock, stringResource(if(settings.clock) R.string.on else R.string.off)) { change { it.copy(clock = !it.clock) } }
     }
-    fun back() { if (page == "root") dismiss() else page = if (page == "hidden") "apps" else "root" }
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        var entered by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { entered = true }
-        val offset by animateFloatAsState(if (entered) 0f else 1f, label = "settings entry")
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-            Column(Modifier.fillMaxHeight().width(360.dp).graphicsLayer { translationX = size.width * offset }
-                .background(Tile).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.launcher_preferences), style = MaterialTheme.typography.headlineSmall)
-                if (page == "channels" && channels.isEmpty()) Text(stringResource(R.string.may_no_channels))
-                if (page == "about") Text("Maystar TV")
-                Button(onClick = ::back, modifier = Modifier.fillMaxWidth().focusRequester(request)) { Text(stringResource(R.string.back)) }
-                LaunchedEffect(page) { request.requestFocus() }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(actions, key = MenuAction::id) { action ->
-                        Button(onClick = action.run, modifier = Modifier.fillMaxWidth()) { Text(action.title) }
+    val title = when(page) { "root" -> R.string.launcher_preferences; "apps" -> R.string.all_apps; "channels" -> R.string.channels; "discover" -> R.string.may_add_channel; "diagnostics" -> R.string.may_diagnostics; "appearance" -> R.string.may_appearance; "home" -> R.string.may_home; "hidden" -> R.string.hidden_apps; "layout" -> R.string.may_layout; "order" -> R.string.may_order; "size" -> R.string.may_size_label; "motion" -> R.string.may_motion_label; "ambient" -> R.string.may_ambient_label; else -> R.string.may_about }
+    SidePanel(stringResource(title), page, ::back) {
+        if(page == "diagnostics") {
+            val reason = (state.externalChannels as? ExternalChannelResult.Failed)?.reason
+            Text("Android API ${android.os.Build.VERSION.SDK_INT}")
+            Text(stringResource(when(reason) { "permission" -> R.string.may_permission; "api" -> R.string.may_api; "query", "provider" -> R.string.may_query; else -> R.string.may_no_channels }))
+            Text(stringResource(R.string.may_channel_count, channels.size, channels.sumOf { it.programs.size }))
+            channels.map { it.sourcePackage }.distinct().forEach { Text(it) }
+        }
+        if(page == "discover" && entries.isEmpty()) Text(stringResource(if(state.channelsLoading) R.string.loading_apps else R.string.may_no_channels))
+        if(page == "about") Text("Maystar TV")
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(entries, key = Preference::id) { entry ->
+                Button(onClick = entry.action, modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(painterResource(entry.icon), null, Modifier.size(22.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.title)
+                            if(entry.detail.isNotEmpty()) Text(entry.detail, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }

@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         val model = ViewModelProvider(this)[LauncherViewModel::class.java]
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                model.refreshChannels()
                 try {
                     wifiRefresh.collectLatest {
                         wifiName.value = null
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
                 wifiName = wifiName.value,
                 requestWifiName = ::requestWifiName,
                 homeRequest = homeRequest.intValue,
+                refreshChannels = model::refreshChannels,
             )
         }
     }

@@ -12,19 +12,20 @@ data class ExternalProgram(val id: String, val title: String, val actionUri: Str
 data class ExternalChannel(val id: String, val name: String, val programs: List<ExternalProgram>, val sourcePackage: String)
 sealed interface ExternalChannelResult {
     data object Unavailable : ExternalChannelResult
+    data class Failed(val reason: String) : ExternalChannelResult
     data class Available(val channels: List<ExternalChannel>) : ExternalChannelResult
 }
 internal fun interface ExternalChannelProvider { suspend fun load(): ExternalChannelResult }
 
 internal class SystemTvChannels(private val context: Context) : ExternalChannelProvider {
     override suspend fun load(): ExternalChannelResult = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < 26) return@withContext ExternalChannelResult.Unavailable
+        if (Build.VERSION.SDK_INT < 26) return@withContext ExternalChannelResult.Failed("api")
         try {
             val resolver = context.contentResolver
             val channels = mutableListOf<ExternalChannel>()
             val cursor = resolver.query(TvContract.Channels.CONTENT_URI,
                 arrayOf("_id", "package_name", "display_name", "type"), null, null, null)
-                ?: return@withContext ExternalChannelResult.Unavailable
+                ?: return@withContext ExternalChannelResult.Failed("provider")
             cursor.use {
                 while (it.moveToNext()) {
                     val id = it.getLong(0)
@@ -37,8 +38,9 @@ internal class SystemTvChannels(private val context: Context) : ExternalChannelP
             }
             val watch = readWatchNext()
             ExternalChannelResult.Available(channels + watch)
-        } catch (_: SecurityException) { ExternalChannelResult.Unavailable }
-          catch (_: IllegalArgumentException) { ExternalChannelResult.Unavailable }
+        } catch (_: SecurityException) { ExternalChannelResult.Failed("permission") }
+          catch (_: IllegalArgumentException) { ExternalChannelResult.Failed("query") }
+          catch (_: IllegalStateException) { ExternalChannelResult.Failed("query") }
     }
 
     private fun readPrograms(uri: Uri): List<ExternalProgram> {

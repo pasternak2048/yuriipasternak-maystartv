@@ -1,0 +1,23 @@
+<resources>
+<string name="may_home">Домашній екран</string>
+<string name="may_layout">Відображення застосунків</string>
+<string name="may_order">Порядок застосунків</string>
+<string name="may_add_channel">Додати канал</string>
+<string name="may_refresh_channels">Оновити канали</string>
+<string name="may_diagnostics">Діагностика джерел</string>
+<string name="may_size_label">Розмір карток</string>
+<string name="may_motion_label">Анімація</string>
+<string name="may_ambient_label">Ембіент</string>
+<string name="may_permission">TV Provider відмовив у доступі.</string>
+<string name="may_api">Канали потребують Android 8 або новішого.</string>
+<string name="may_query">Помилка запиту TV Provider.</string>
+<string name="may_channel_count">Канали: %1$d · Елементи: %2$d</string>
+<string name="may_system_shortcuts">Системні ярлики · Maystar TV</string>
+<string name="may_all_settings">Усі системні налаштування</string>
+<string name="may_wifi">Wi-Fi</string>
+<string name="may_bluetooth">Bluetooth</string>
+<string name="may_display">Зображення</string>
+<string name="may_sound">Звук</string>
+<string name="may_accessibility">Спеціальні можливості</string>
+<string name="may_screensaver">Заставка</string>
+</resources>

@@ -34,5 +34,6 @@ data class LauncherState(
     val config: LauncherConfig = LauncherConfig(),
     val loading: Boolean = true,
     val error: Boolean = false,
+    val channelsLoading: Boolean = false,
     val externalChannels: ExternalChannelResult = ExternalChannelResult.Unavailable,
 )

@@ -101,11 +101,15 @@ fun LauncherScreen(
     wifiName: String?,
     requestWifiName: () -> Unit,
     homeRequest: Int = 0,
+    refreshChannels: () -> Unit = {},
 ) {
     val config = state.config
     val settings = config.settings
     val context = LocalContext.current
     var panel by remember { mutableStateOf(false) }
+    var quickPanel by remember { mutableStateOf(false) }
+    val quickFocus = remember { FocusRequester() }
+    var restoreQuick by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LauncherApp?>(null) }
     var failed by remember { mutableStateOf(false) }
     var lastApp by rememberSaveable { mutableStateOf("") }
@@ -131,13 +135,13 @@ fun LauncherScreen(
     fun closeOptions() { selected = null; restoreApp = lastApp }
     fun openApp(app: LauncherApp) { if (!launch(app)) failed = true }
     LaunchedEffect(homeRequest) {
-        if (homeRequest > 0) { panel = false; selected = null; failed = false; restoreSettings = true }
+        if (homeRequest > 0) { panel = false; quickPanel = false; selected = null; failed = false; restoreSettings = true }
     }
     MaterialTheme(colorScheme = darkColorScheme(primary = Ice, background = InkBlack,
         surface = Tile, onSurface = Ice, onBackground = Ice)) {
         CompositionLocalProvider(LocalMotion provides settings.animation, LocalAppFocus provides trackFocus) {
             Box(Modifier.fillMaxSize()) {
-                AmbientBackdrop({ artworkFocus }, !panel && selected == null && !failed, settings.ambient)
+                AmbientBackdrop({ artworkFocus }, !panel && !quickPanel && selected == null && !failed, settings.ambient)
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val columns = ((maxWidth - LauncherDesign.horizontalInset * 2 + LauncherDesign.cardGap) /
                         (LauncherDesign.cardWidth(settings.cardSize) + LauncherDesign.cardGap)).toInt().coerceAtLeast(1)
@@ -147,7 +151,7 @@ fun LauncherScreen(
                         val target = restoreApp ?: return@LaunchedEffect
                         val index = rows.indexOfFirst { row -> row.any { it.packageName == target } }
                         if (index >= 0) {
-                            val item = if (settings.grid) index + 2 else 2
+                            val item = if (settings.grid) index + 1 else 1
                             if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
                         } else { restoreApp = null; restoreSettings = true }
                     }
@@ -162,14 +166,12 @@ fun LauncherScreen(
                                 }
                                 if (settings.clock) Clock()
                                 RequestFocus(restoreSettings, settingsFocus) { restoreSettings = false }
-                                IconButton(onClick = { panel = true }, modifier = Modifier.focusRequester(settingsFocus)) {
-                                    Image(painterResource(R.drawable.launcher_gear), stringResource(R.string.launcher_preferences), Modifier.size(24.dp))
+                                HeaderControl(R.drawable.may_tune, R.string.launcher_preferences, Modifier.focusRequester(settingsFocus)) { panel = true }
+                                RequestFocus(restoreQuick, quickFocus) { restoreQuick = false }
+                                HeaderControl(R.drawable.may_settings, R.string.system_settings, Modifier.focusRequester(quickFocus)) {
+                                    quickPanel = true
                                 }
                             }
-                        }
-                        item("apps-title") {
-                            Text(stringResource(R.string.all_apps), Modifier.padding(horizontal = LauncherDesign.horizontalInset),
-                                style = MaterialTheme.typography.titleLarge)
                         }
                         if (apps.isEmpty()) item("empty") {
                             Text(stringResource(if (state.loading) R.string.loading_apps else if (state.error) R.string.load_error else R.string.empty_apps),
@@ -200,8 +202,13 @@ fun LauncherScreen(
                     }
                 }
             }
-            if (panel) SettingsPanel(state, update, ::closePanel, { closePanel(); if (!systemSettings()) failed = true },
-                { closePanel(); if (!systemAccount()) failed = true })
+            if (panel) SettingsPanel(state, update, ::closePanel, refreshChannels)
+            if (quickPanel) SystemQuickPanel(
+                dismiss = { quickPanel = false; restoreQuick = true },
+                fullSettings = { quickPanel = false; restoreQuick = true; if (!systemSettings()) failed = true },
+                account = { quickPanel = false; restoreQuick = true; if (!systemAccount()) failed = true },
+                failed = { quickPanel = false; restoreQuick = true; failed = true },
+            )
             selected?.let { app ->
                 AppOptions(app, apps, config, update, ::closeOptions, { openApp(app) },
                     { if (!appInfo(app)) failed = true }, { if (!uninstall(app)) failed = true })

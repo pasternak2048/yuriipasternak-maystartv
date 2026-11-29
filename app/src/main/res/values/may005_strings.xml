@@ -1,0 +1,23 @@
+<resources>
+<string name="may_home">Home screen</string>
+<string name="may_layout">Application layout</string>
+<string name="may_order">Application order</string>
+<string name="may_add_channel">Add channel</string>
+<string name="may_refresh_channels">Refresh channels</string>
+<string name="may_diagnostics">Source diagnostics</string>
+<string name="may_size_label">Card size</string>
+<string name="may_motion_label">Animation</string>
+<string name="may_ambient_label">Ambient background</string>
+<string name="may_permission">TV provider denied access.</string>
+<string name="may_api">Preview channels require Android 8 or later.</string>
+<string name="may_query">TV provider query failed.</string>
+<string name="may_channel_count">Channels: %1$d · Items: %2$d</string>
+<string name="may_system_shortcuts">System shortcuts · Maystar TV</string>
+<string name="may_all_settings">All system settings</string>
+<string name="may_wifi">Wi-Fi</string>
+<string name="may_bluetooth">Bluetooth</string>
+<string name="may_display">Display</string>
+<string name="may_sound">Sound</string>
+<string name="may_accessibility">Accessibility</string>
+<string name="may_screensaver">Screensaver</string>
+</resources>
