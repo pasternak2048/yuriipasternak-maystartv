@@ -48,8 +48,8 @@ internal object LauncherDesign {
     val focusBackingStroke = 4.dp
     val focusEasing = FastOutSlowInEasing
     const val focusMillis = 180
-    const val ambientSettleMillis = 140L
-    const val ambientMillis = 300
+    const val ambientHandoffMillis = 40L
+    const val ambientMillis = 360
 
     fun cardWidth(size: Int) = when (size) {
         0 -> 132.dp
@@ -85,16 +85,18 @@ internal fun AmbientBackdrop(focus: () -> FocusedArtwork?, enabled: Boolean, lev
     val strength = LauncherDesign.ambientAlpha(level)
     val motion = LocalMotion.current
     val color = remember { Animatable(Color.Transparent, AmbientConverter) }
-    LaunchedEffect(app, strength, motion) {
-        if (app == null) {
-            color.snapTo(Color.Transparent)
-            return@LaunchedEffect
+    LaunchedEffect(app, strength, motion, enabled, windowFocused, level) {
+        // A focus loss can arrive before the next gain. Keep the last rendered hue.
+        if (app == null && enabled && windowFocused && level != 0 && motion != 0) {
+            delay(LauncherDesign.ambientHandoffMillis)
         }
-        if (motion != 0) delay(LauncherDesign.ambientSettleMillis)
-        val artwork = loadAppArtwork(app)
+        val target = if (app == null) {
+            color.value.copy(alpha = 0f)
+        } else {
+            (cachedAppAccent(app) ?: loadAppArtwork(app).accent).copy(alpha = strength)
+        }
         coroutineContext.ensureActive()
-        val target = artwork.accent.copy(alpha = strength)
-        if (motion == 0) {
+        if (motion == 0 || level == 0) {
             color.snapTo(target)
         } else if (target != color.value) {
             color.animateTo(target, tween(LauncherDesign.ambientMillis, easing = LauncherDesign.focusEasing))
@@ -128,5 +130,5 @@ internal fun AmbientBackdrop(focus: () -> FocusedArtwork?, enabled: Boolean, lev
             }
         }
     }
-    Box(Modifier.fillMaxSize().background(InkBlack).then(if (app != null) ambient else Modifier))
+    Box(Modifier.fillMaxSize().background(InkBlack).then(ambient))
 }
