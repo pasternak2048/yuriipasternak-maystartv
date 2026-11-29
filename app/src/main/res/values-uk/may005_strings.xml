@@ -27,4 +27,6 @@
 <string name="may_dashboard_unavailable">Панель Google TV недоступна</string>
 <string name="may_dashboard_explanation">Пристрій не надає Maystar доступу до оригінальної панелі. Скористайтеся системною кнопкою пульта або відкрийте повні налаштування Android.</string>
     <string name="may_home_short">Екран</string>
+<string name="may_move_app">Перемістити</string>
+<string name="may_move_hint">Стрілки: перемістити · OK: зберегти · Назад: скасувати</string>
 </resources>

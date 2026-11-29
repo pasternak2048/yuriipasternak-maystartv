@@ -56,6 +56,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,6 +113,10 @@ fun LauncherScreen(
     val context = LocalContext.current
     var panel by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LauncherApp?>(null) }
+    var selectedBounds by remember { mutableStateOf<Rect?>(null) }
+    val appBounds = remember { mutableMapOf<String, Rect>() }
+    var movingId by remember { mutableStateOf<String?>(null) }
+    var draftOrder by remember { mutableStateOf<List<String>>(emptyList()) }
     var failed by remember { mutableStateOf(false) }
     var lastApp by rememberSaveable { mutableStateOf("") }
     var restoreApp by remember { mutableStateOf<String?>(null) }
@@ -126,6 +134,31 @@ fun LauncherScreen(
         val visible = state.apps.filterNot { it.packageName in config.hiddenApps }
         if (config.sort == SortMode.MANUAL) rankedApps(visible, config.manualOrder) else visible
     }
+    val displayedApps = remember(apps, movingId, draftOrder) {
+        if (movingId == null) apps else rankedApps(apps, draftOrder)
+    }
+    fun showOptions(app: LauncherApp) {
+        selectedBounds = appBounds[app.packageName]
+        selected = app
+    }
+    fun beginMove(app: LauncherApp) {
+        draftOrder = apps.map(LauncherApp::packageName)
+        movingId = app.packageName
+        selected = null
+        restoreApp = app.packageName
+    }
+    fun finishMove(save: Boolean) {
+        val id = movingId ?: return
+        val result = draftOrder
+        if (save) update { current ->
+            current.copy(sort = SortMode.MANUAL,
+                manualOrder = mergeVisibleDraft(current.manualOrder, result))
+        }
+        movingId = null
+        draftOrder = emptyList()
+        restoreApp = id
+    }
+    BackHandler(enabled = movingId != null) { finishMove(false) }
     val channels = (state.externalChannels as? ExternalChannelResult.Available)?.channels.orEmpty()
     val enabled = config.contentOrder.mapNotNull { id -> channels.firstOrNull { it.id == id } }
         .filter { it.programs.isNotEmpty() }
@@ -133,7 +166,7 @@ fun LauncherScreen(
     fun closeOptions() { selected = null; restoreApp = lastApp }
     fun openApp(app: LauncherApp) { if (!launch(app)) failed = true }
     LaunchedEffect(homeRequest) {
-        if (homeRequest > 0) { panel = false; selected = null; failed = false; restoreSettings = true }
+        if (homeRequest > 0) { panel = false; selected = null; movingId = null; draftOrder = emptyList(); failed = false; restoreSettings = true }
     }
     MaystarTheme {
         CompositionLocalProvider(LocalMotion provides settings.animation, LocalAppFocus provides trackFocus) {
@@ -144,17 +177,40 @@ fun LauncherScreen(
                     val nominal = LauncherDesign.cardWidth(settings.cardSize)
                     val columns = adaptiveAppColumns(available.value, nominal.value, LauncherDesign.cardGap.value)
                     val gridWidth = minOf(nominal, ((available - LauncherDesign.cardGap * (columns - 1)) / columns).coerceAtLeast(1.dp))
-                    val rows = remember(apps, columns, settings.grid) { if (settings.grid) apps.chunked(columns) else listOf(apps) }
+                    val rows = remember(displayedApps, columns, settings.grid) { if (settings.grid) displayedApps.chunked(columns) else listOf(displayedApps) }
+                    fun moveKey(key: KeyEvent): Boolean {
+                        val id = movingId ?: return false
+                        val direction = when (key.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> MoveDirection.LEFT
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> MoveDirection.RIGHT
+                            KeyEvent.KEYCODE_DPAD_UP -> MoveDirection.UP
+                            KeyEvent.KEYCODE_DPAD_DOWN -> MoveDirection.DOWN
+                            else -> null
+                        }
+                        if (direction != null) {
+                            if (key.action == KeyEvent.ACTION_DOWN) {
+                                val next = reorderAppDraft(draftOrder, id, direction, if (settings.grid) columns else 0)
+                                if (next != draftOrder) { draftOrder = next; restoreApp = id }
+                            }
+                            return true
+                        }
+                        if (key.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || key.keyCode == KeyEvent.KEYCODE_ENTER ||
+                            key.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                            if (key.action == KeyEvent.ACTION_UP && !key.isCanceled) finishMove(true)
+                            return true
+                        }
+                        return false
+                    }
                     val list = rememberLazyListState()
-                    LaunchedEffect(restoreApp, settings.grid, rows) {
+                    LaunchedEffect(restoreApp, settings.grid, rows, movingId) {
                         val target = restoreApp ?: return@LaunchedEffect
                         val index = rows.indexOfFirst { row -> row.any { it.packageName == target } }
                         if (index >= 0) {
-                            val item = if (settings.grid) index + 1 else 1
+                            val item = (if (settings.grid) index + 1 else 1) + if (movingId != null) 1 else 0
                             if (list.layoutInfo.visibleItemsInfo.none { it.index == item }) list.scrollToItem(item)
                         } else { restoreApp = null; restoreSettings = true }
                     }
-                    LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp),
+                    LazyColumn(state = list, modifier = Modifier.onPreviewKeyEvent { moveKey(it.nativeKeyEvent) }, contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(LauncherDesign.rowGap)) {
                         item("header") {
                             Row(Modifier.fillMaxWidth().padding(horizontal = LauncherDesign.horizontalInset, vertical = 16.dp),
@@ -171,6 +227,10 @@ fun LauncherScreen(
                                 }
                             }
                         }
+                        if (movingId != null) item("move-hint") {
+                            Text(stringResource(R.string.may_move_hint), Modifier.padding(horizontal = LauncherDesign.horizontalInset),
+                                color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+                        }
                         if (apps.isEmpty()) item("empty") {
                             Text(stringResource(if (state.loading) R.string.loading_apps else if (state.error) R.string.load_error else R.string.empty_apps),
                                 Modifier.padding(horizontal = LauncherDesign.horizontalInset))
@@ -182,15 +242,19 @@ fun LauncherScreen(
                                         androidx.compose.runtime.key(app.packageName) {
                                             val active = restoreApp == app.packageName
                                             RequestFocus(active, appRequester) { restoreApp = null }
-                                            AppCard(app, settings.cardSize, Modifier.conditionalRequester(active, appRequester),
-                                                onFocused = { lastApp = app.packageName }, open = { openApp(app) }, options = { selected = app }, width = gridWidth)
+                                            AppCard(app, settings.cardSize, Modifier.conditionalRequester(active, appRequester)
+                                                .onGloballyPositioned { appBounds[app.packageName] = it.boundsInWindow() },
+                                                onFocused = { lastApp = app.packageName }, open = { if (movingId == null) openApp(app) },
+                                                options = { if (movingId == null) showOptions(app) }, width = gridWidth, moving = movingId == app.packageName)
                                         }
                                     }
                                 }
                             }
                         } else item("apps-row") {
-                            HomeAppRow(HomeSection("all", "", apps), settings.cardSize, restoreApp, appRequester,
-                                { restoreApp = null }, { lastApp = it }, ::openApp, { selected = it })
+                            HomeAppRow(HomeSection("all", "", displayedApps), settings.cardSize, restoreApp, appRequester,
+                                { restoreApp = null }, { lastApp = it }, { if (movingId == null) openApp(it) },
+                                { if (movingId == null) showOptions(it) }, movingId,
+                                { id, rect -> appBounds[id] = rect })
                         }
                         items(enabled, key = ExternalChannel::id) { channel ->
                             MediaChannelRow(channel, state.apps.firstOrNull { it.packageName == channel.sourcePackage }) { program ->
@@ -202,7 +266,7 @@ fun LauncherScreen(
             }
             if (panel) SettingsPanel(state, update, ::closePanel, refreshChannels, requestChannelAccess)
             selected?.let { app ->
-                AppOptions(app, apps, config, update, ::closeOptions, { openApp(app) },
+                AppOptions(app, selectedBounds, update, ::closeOptions, { beginMove(app) }, { openApp(app) },
                     { if (!appInfo(app)) failed = true }, { if (!uninstall(app)) failed = true })
             }
             if (failed) ActionDialog(stringResource(R.string.action_unavailable), { failed = false },
@@ -236,10 +300,12 @@ private fun HomeAppRow(
     focused: (String) -> Unit,
     launch: (LauncherApp) -> Unit,
     options: (LauncherApp) -> Unit,
+    movingId: String?,
+    positioned: (String, Rect) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val state = rememberLazyListState()
-        LaunchedEffect(target) {
+        LaunchedEffect(target, section.apps) {
             val index = section.apps.indexOfFirst { it.packageName == target }
             if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index }) {
                 state.scrollToItem(index)
@@ -267,7 +333,9 @@ private fun HomeAppRow(
                     RequestFocus(active, requester, settle)
                     AppCard(
                         app, size,
-                        modifier = Modifier.conditionalRequester(active, requester),
+                        modifier = Modifier.conditionalRequester(active, requester)
+                            .onGloballyPositioned { positioned(app.packageName, it.boundsInWindow()) },
+                        moving = movingId == app.packageName,
                         onFocused = { focused(app.packageName) },
                         open = { launch(app) },
                         options = { options(app) },
@@ -318,6 +386,7 @@ internal fun FocusTile(
     isAppCard: Boolean = false,
     longClickLabel: String? = null,
     focusChanged: (Boolean) -> Unit = {},
+    moving: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -338,12 +407,9 @@ internal fun FocusTile(
         ),
         label = "tile focus progress",
     )
-    val scaleDelta = when {
-        motion == 0 -> 0f
-        isAppCard && motion == 2 -> 0.045f
-        isAppCard -> 0.03f
-        else -> 0f
-    }
+    // Artwork must not change brightness, scale or opacity on focus.
+    val scaleDelta = 0f
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
             .onFocusChanged {
@@ -390,6 +456,8 @@ internal fun FocusTile(
             }
             .zIndex(if (focused) 1f else 0f)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
                 onLongClickLabel = longClickLabel ?: if (onLongClick != null) stringResource(R.string.app_options) else null,
@@ -423,8 +491,8 @@ internal fun FocusTile(
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer {
-                        alpha = if (motion == 0) {
-                            if (focused) 1f else 0f
+                        alpha = if (isAppCard || motion == 0) {
+                            if (focused || moving) 1f else 0f
                         } else focusProgress.value.coerceIn(0f, 1f)
                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                     }
@@ -442,7 +510,7 @@ internal fun FocusTile(
                         )
                         drawRoundRect(
                             color = focusInk, topLeft = inset, size = outlineSize,
-                            cornerRadius = radius, style = Stroke(LauncherDesign.focusStroke.toPx()),
+                            cornerRadius = radius, style = Stroke((if (moving) 3.dp else LauncherDesign.focusStroke).toPx()),
                         )
                     },
             )
@@ -479,6 +547,7 @@ internal fun AppCard(
     open: () -> Unit,
     options: () -> Unit,
     width: androidx.compose.ui.unit.Dp = LauncherDesign.cardWidth(size),
+    moving: Boolean = false,
 ) {
     val owner = remember { Any() }
     val trackFocus = LocalAppFocus.current
@@ -503,6 +572,7 @@ internal fun AppCard(
         onLongClick = options,
         onClick = open,
         isAppCard = true,
+        moving = moving,
         focusChanged = { focused ->
             isFocused = focused
             trackFocus(owner, app.takeIf { focused })

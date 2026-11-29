@@ -178,7 +178,7 @@ private fun PreferenceTile(entry: Preference, modifier: Modifier, grid: Boolean,
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
             containerColor = scheme.surfaceVariant, contentColor = scheme.onSurfaceVariant,
             focusedContainerColor = scheme.primary, focusedContentColor = scheme.onPrimary),
-        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         val ink = if (focused) scheme.onPrimary else scheme.onSurfaceVariant
         Row(Modifier.fillMaxWidth().heightIn(min = if (grid) 60.dp else 52.dp).padding(horizontal = if (grid) 9.dp else 12.dp, vertical = 9.dp),

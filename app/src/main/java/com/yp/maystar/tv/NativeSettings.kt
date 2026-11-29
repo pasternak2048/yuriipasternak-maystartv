@@ -21,7 +21,7 @@ import androidx.tv.material3.*
 @Composable
 internal fun HeaderControl(icon: Int, label: Int, modifier: Modifier = Modifier, click: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    IconButton(onClick = click, modifier = modifier.size(44.dp), colors = IconButtonDefaults.colors(containerColor = scheme.surfaceVariant, contentColor = scheme.onSurfaceVariant, focusedContainerColor = scheme.primary, focusedContentColor = scheme.onPrimary)) {
+    IconButton(onClick = click, modifier = modifier.size(44.dp), scale = IconButtonDefaults.scale(focusedScale = 1f, pressedScale = 1f), colors = IconButtonDefaults.colors(containerColor = scheme.surfaceVariant, contentColor = scheme.onSurfaceVariant, focusedContainerColor = scheme.primary, focusedContentColor = scheme.onPrimary)) {
         Icon(painterResource(icon), stringResource(label), Modifier.size(24.dp))
     }
 }

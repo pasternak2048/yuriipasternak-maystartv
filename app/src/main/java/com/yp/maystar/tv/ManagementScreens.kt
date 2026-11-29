@@ -60,28 +60,58 @@ internal data class MenuAction(val id: String, val title: String, val run: () ->
 
 @Composable
 internal fun AppOptions(
-    app: LauncherApp, apps: List<LauncherApp>, config: LauncherConfig,
+    app: LauncherApp, anchor: androidx.compose.ui.geometry.Rect?,
     update: ((LauncherConfig) -> LauncherConfig) -> Unit, dismiss: () -> Unit,
-    launch: () -> Unit, info: () -> Unit, uninstall: () -> Unit,
+    move: () -> Unit, launch: () -> Unit, info: () -> Unit, uninstall: () -> Unit,
 ) {
-    val id = app.packageName
-    val order = apps.map(LauncherApp::packageName)
-    val position = order.indexOf(id)
-    ActionDialog(app.label, dismiss, buildList {
-        add(MenuAction("open", stringResource(R.string.open_app)) { dismiss(); launch() })
-        for ((step, label) in listOf(-1 to R.string.move_left, 1 to R.string.move_right)) {
-            if (position >= 0 && position + step in order.indices) add(MenuAction("move_$step", stringResource(label)) {
-                update { current ->
-                    val initial = if (current.sort == SortMode.MANUAL) (current.manualOrder + order).distinct() else order
-                    current.copy(sort = SortMode.MANUAL, manualOrder = moveInVisibleOrder(initial, id, step, order.toSet()))
-                }
-            })
+    val actions = listOf(
+        MenuAction("open", stringResource(R.string.open_app)) { dismiss(); launch() },
+        MenuAction("move", stringResource(R.string.may_move_app), move),
+        MenuAction("hide", stringResource(R.string.hide_app)) { update { it.copy(hiddenApps = it.hiddenApps + app.packageName) }; dismiss() },
+        MenuAction("info", stringResource(R.string.app_info)) { dismiss(); info() },
+        MenuAction("uninstall", stringResource(R.string.uninstall)) { dismiss(); uninstall() },
+    )
+    val requester = remember { FocusRequester() }
+    val provider = remember(anchor) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect,
+                windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+                val rect = anchor
+                val x = (rect?.left?.toInt() ?: anchorBounds.left)
+                    .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                val below = rect?.bottom?.toInt() ?: anchorBounds.bottom
+                val above = (rect?.top?.toInt() ?: anchorBounds.top) - popupContentSize.height
+                val y = (if (below + popupContentSize.height <= windowSize.height) below else above)
+                    .coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
         }
-        add(MenuAction("hide", stringResource(R.string.hide_app)) { update { it.copy(hiddenApps = it.hiddenApps + id) }; dismiss() })
-        add(MenuAction("info", stringResource(R.string.app_info)) { dismiss(); info() })
-        add(MenuAction("uninstall", stringResource(R.string.uninstall)) { dismiss(); uninstall() })
-        add(MenuAction("close", stringResource(R.string.close), dismiss))
-    })
+    }
+    androidx.compose.ui.window.Popup(popupPositionProvider = provider, onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+        val scheme = MaterialTheme.colorScheme
+        Column(Modifier.widthIn(min = 196.dp, max = 270.dp)
+            .background(scheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+            .padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(app.label, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = scheme.onSurface,
+                style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            actions.forEachIndexed { index, action ->
+                androidx.tv.material3.Surface(onClick = action.run,
+                    modifier = Modifier.fillMaxWidth().conditionalRequester(index == 0, requester),
+                    shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
+                    colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+                        containerColor = scheme.surface, contentColor = scheme.onSurface,
+                        focusedContainerColor = scheme.primary, focusedContentColor = scheme.onPrimary),
+                    scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f)) {
+                    Text(action.title, Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            RequestFocus(true, requester)
+        }
+    }
 }
 
 @Composable
