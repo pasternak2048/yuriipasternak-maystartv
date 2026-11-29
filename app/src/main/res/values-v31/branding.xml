@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Maystar" parent="Theme.Maystar.Base">
+        <item name="android:windowSplashScreenBackground">#080808</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/maystar_icon</item>
+    </style>
+</resources>

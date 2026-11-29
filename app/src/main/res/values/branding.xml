@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name" translatable="false">Maystar TV</string>
+    <style name="Theme.Maystar.Base" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/maystar_splash</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:navigationBarColor">#080808</item>
+        <item name="android:colorAccent">#F4F4F4</item>
+    </style>
+    <style name="Theme.Maystar" parent="Theme.Maystar.Base" />
+    <style name="Animation.Maystar.Dialog" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@anim/maystar_dialog_exit</item>
+    </style>
+</resources>
