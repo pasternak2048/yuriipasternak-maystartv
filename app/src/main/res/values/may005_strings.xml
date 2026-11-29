@@ -20,4 +20,5 @@
 <string name="may_sound">Sound</string>
 <string name="may_accessibility">Accessibility</string>
 <string name="may_screensaver">Screensaver</string>
+<string name="may_grant_channels">Allow access to TV channels</string>
 </resources>

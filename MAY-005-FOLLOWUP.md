@@ -1,0 +1,2 @@
+# Follow-up
+Removed imitation dashboard. Attempts exported stock activity only; falls back to actual Android settings. No portable public dashboard API confirmed; protected broadcast cannot be sent by an ordinary app. READ_TV_LISTINGS requested explicitly in Add Channel; access remains platform-dependent. Two-column settings and explicit TV Material colors. Build, full contrast audit and physical device tests pending.

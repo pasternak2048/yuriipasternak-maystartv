@@ -20,4 +20,5 @@
 <string name="may_sound">Звук</string>
 <string name="may_accessibility">Спеціальні можливості</string>
 <string name="may_screensaver">Заставка</string>
+<string name="may_grant_channels">Дозволити доступ до телеканалів</string>
 </resources>

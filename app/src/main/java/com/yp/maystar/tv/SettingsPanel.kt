@@ -35,7 +35,7 @@ private data class Preference(val id: String, val icon: Int, val title: String, 
 
 @Composable
 internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> LauncherConfig) -> Unit,
-    dismiss: () -> Unit, refresh: () -> Unit) {
+    dismiss: () -> Unit, refresh: () -> Unit, requestAccess: () -> Unit) {
     var page by remember { mutableStateOf("root") }
     val config = state.config
     val settings = config.settings
@@ -72,7 +72,7 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
             entries += Preference(app.packageName, R.drawable.may_add, app.label, stringResource(R.string.show_app)) { update { it.copy(hiddenApps = it.hiddenApps - app.packageName) } }
         }
         "channels" -> {
-            add("discover", R.drawable.may_add, R.string.may_add_channel) { page = "discover"; refresh() }
+            add("discover", R.drawable.may_add, R.string.may_add_channel) { page = "discover"; requestAccess() }
             add("refresh", R.drawable.may_refresh, R.string.may_refresh_channels, if(state.channelsLoading) stringResource(R.string.loading_apps) else "") { refresh() }
             add("diagnostics", R.drawable.may_info, R.string.may_diagnostics) { page = "diagnostics" }
             config.contentOrder.forEachIndexed { index, id ->
@@ -83,9 +83,14 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
                 }
             }
         }
-        "discover" -> channels.filterNot { it.id in config.contentOrder }.filter { it.programs.isNotEmpty() }.forEach { channel ->
+        "discover" -> {
+            if ((state.externalChannels as? ExternalChannelResult.Failed)?.reason == "permission") {
+                add("permission", R.drawable.may_info, R.string.may_grant_channels) { requestAccess() }
+            }
+            channels.filterNot { it.id in config.contentOrder }.filter { it.programs.isNotEmpty() }.forEach { channel ->
             val source = state.apps.firstOrNull { it.packageName == channel.sourcePackage }?.label ?: channel.sourcePackage
             entries += Preference(channel.id, R.drawable.may_add, channel.name, source) { update { it.copy(contentOrder = (it.contentOrder + channel.id).distinct()) } }
+        }
         }
         "appearance" -> {
             add("size", R.drawable.may_apps, R.string.may_size_label, stringResource(sizes[settings.cardSize])) { page = "size" }
@@ -107,24 +112,44 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
     SidePanel(stringResource(title), page, ::back) {
         if(page == "diagnostics") {
             val reason = (state.externalChannels as? ExternalChannelResult.Failed)?.reason
-            Text("Android API ${android.os.Build.VERSION.SDK_INT}")
-            Text(stringResource(when(reason) { "permission" -> R.string.may_permission; "api" -> R.string.may_api; "query", "provider" -> R.string.may_query; else -> R.string.may_no_channels }))
-            Text(stringResource(R.string.may_channel_count, channels.size, channels.sumOf { it.programs.size }))
-            channels.map { it.sourcePackage }.distinct().forEach { Text(it) }
+            Text("Android API ${android.os.Build.VERSION.SDK_INT}", color = Ice)
+            Text(stringResource(when(reason) { "permission" -> R.string.may_permission; "api" -> R.string.may_api; "query", "provider" -> R.string.may_query; else -> R.string.may_no_channels }), color = Ice)
+            Text(stringResource(R.string.may_channel_count, channels.size, channels.sumOf { it.programs.size }), color = Ice)
+            channels.map { it.sourcePackage }.distinct().forEach { Text(it, color = Ice) }
         }
-        if(page == "discover" && entries.isEmpty()) Text(stringResource(if(state.channelsLoading) R.string.loading_apps else R.string.may_no_channels))
-        if(page == "about") Text("Maystar TV")
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(entries, key = Preference::id) { entry ->
-                Button(onClick = entry.action, modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(painterResource(entry.icon), null, Modifier.size(22.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(entry.title)
-                            if(entry.detail.isNotEmpty()) Text(entry.detail, style = MaterialTheme.typography.bodySmall)
-                        }
+        if(page == "discover" && entries.isEmpty()) Text(stringResource(if(state.channelsLoading) R.string.loading_apps else R.string.may_no_channels), color = Ice)
+        if(page == "about") Text("Maystar TV", color = Ice)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (page == "root") {
+                items(entries.chunked(2), key = { it.first().id }) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { entry -> PreferenceTile(entry, Modifier.weight(1f), true) }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+            } else items(entries, key = Preference::id) { entry ->
+                PreferenceTile(entry, Modifier.fillMaxWidth(), false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreferenceTile(entry: Preference, modifier: Modifier, grid: Boolean) {
+    Button(onClick = entry.action, modifier = modifier,
+        colors = androidx.tv.material3.ButtonDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color(0xFF35465E),
+            contentColor = Ice, focusedContainerColor = androidx.compose.ui.graphics.Color(0xFFB8D5FF),
+            focusedContentColor = androidx.compose.ui.graphics.Color(0xFF142B48))) {
+        if (grid) Column(Modifier.fillMaxWidth().height(76.dp), verticalArrangement = Arrangement.Center) {
+            Icon(painterResource(entry.icon), null, Modifier.size(24.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(entry.title, maxLines = 2, style = MaterialTheme.typography.labelMedium)
+        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(painterResource(entry.icon), null, Modifier.size(22.dp))
+            Column(Modifier.weight(1f)) {
+                Text(entry.title)
+                if (entry.detail.isNotEmpty()) Text(entry.detail, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -133,7 +158,7 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
 @Composable
 internal fun MediaChannelRow(channel: ExternalChannel, open: (ExternalProgram) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(channel.name, Modifier.padding(horizontal = LauncherDesign.horizontalInset), style = MaterialTheme.typography.titleLarge)
+        Text(channel.name, Modifier.padding(horizontal = LauncherDesign.horizontalInset), color = Ice, style = MaterialTheme.typography.titleLarge)
         LazyRow(contentPadding = PaddingValues(horizontal = LauncherDesign.horizontalInset, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap)) {
             items(channel.programs, key = ExternalProgram::id) { program ->

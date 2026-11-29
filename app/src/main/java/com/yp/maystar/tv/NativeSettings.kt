@@ -1,7 +1,9 @@
 package com.yp.maystar.tv
 
 import android.content.Intent
-import android.provider.Settings
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -22,7 +24,7 @@ import androidx.tv.material3.*
 
 @Composable
 internal fun HeaderControl(icon: Int, label: Int, modifier: Modifier = Modifier, click: () -> Unit) {
-    IconButton(onClick = click, modifier = modifier.size(44.dp)) {
+    IconButton(onClick = click, modifier = modifier.size(44.dp), colors = IconButtonDefaults.colors(containerColor = Color(0xFF35465E), contentColor = Ice, focusedContainerColor = Color(0xFFB8D5FF), focusedContentColor = Color(0xFF142B48))) {
         Icon(painterResource(icon), stringResource(label), Modifier.size(24.dp))
     }
 }
@@ -37,11 +39,11 @@ internal fun SidePanel(title: String, page: String, back: () -> Unit, content: @
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.CenterEnd) {
             Column(Modifier.fillMaxHeight().widthIn(max = 380.dp).fillMaxWidth(0.44f)
                 .graphicsLayer { translationX = size.width * progress }
-                .background(Tile, RoundedCornerShape(20.dp)).padding(20.dp),
+                .background(Color(0xFF253349), RoundedCornerShape(24.dp)).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HeaderControl(R.drawable.may_back, R.string.back, Modifier.focusRequester(request), back)
-                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Text(title, color = Ice, style = MaterialTheme.typography.headlineSmall)
                 }
                 LaunchedEffect(page) { androidx.compose.runtime.withFrameNanos {}; request.requestFocus() }
                 content()
@@ -50,38 +52,14 @@ internal fun SidePanel(title: String, page: String, back: () -> Unit, content: @
     }
 }
 
-@Composable
-internal fun SystemQuickPanel(dismiss: () -> Unit, fullSettings: () -> Unit, account: () -> Unit, failed: () -> Unit) {
-    val context = LocalContext.current
-    val choices = remember(context) {
-        listOf(
-            Triple(Settings.ACTION_WIFI_SETTINGS, R.string.may_wifi, R.drawable.may_wifi),
-            Triple(Settings.ACTION_BLUETOOTH_SETTINGS, R.string.may_bluetooth, R.drawable.may_bluetooth),
-            Triple(Settings.ACTION_DISPLAY_SETTINGS, R.string.may_display, R.drawable.may_home),
-            Triple(Settings.ACTION_SOUND_SETTINGS, R.string.may_sound, R.drawable.may_sound),
-            Triple(Settings.ACTION_ACCESSIBILITY_SETTINGS, R.string.may_accessibility, R.drawable.may_info),
-            Triple(Settings.ACTION_DREAM_SETTINGS, R.string.may_screensaver, R.drawable.may_palette),
-        ).filter { (action, _, _) -> Intent(action).resolveActivity(context.packageManager) != null }
-    }
-    SidePanel(stringResource(R.string.system_settings), "system", dismiss) {
-        Text(stringResource(R.string.may_system_shortcuts), style = MaterialTheme.typography.bodySmall)
-        Button(onClick = fullSettings, modifier = Modifier.fillMaxWidth()) { Icon(painterResource(R.drawable.may_settings), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.may_all_settings)) }
-        choices.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (action, label, icon) ->
-                    Button(onClick = {
-                        try { context.startActivity(Intent(action)); dismiss() }
-                        catch (_: android.content.ActivityNotFoundException) { failed() }
-                        catch (_: SecurityException) { failed() }
-                    }, modifier = Modifier.weight(1f)) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(painterResource(icon), null, Modifier.size(24.dp))
-                            Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-        Button(onClick = account, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.system_accounts)) }
-    }
+// Only exported stock activities may be invoked. Protected broadcasts are not sent.
+internal fun openNativeDashboard(context: Context): Boolean {
+    val intent = Intent("android.intent.action.TOGGLE_NOTIFICATION_HANDLER_PANEL")
+        .setPackage("com.google.android.apps.tv.launcherx")
+    val info = context.packageManager.resolveActivity(intent, 0)?.activityInfo ?: return false
+    if (!info.exported || !info.enabled || (info.applicationInfo.flags and
+        (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0) return false
+    return try { context.startActivity(intent); true }
+    catch (_: android.content.ActivityNotFoundException) { false }
+    catch (_: SecurityException) { false }
 }

@@ -17,9 +17,13 @@ sealed interface ExternalChannelResult {
 }
 internal fun interface ExternalChannelProvider { suspend fun load(): ExternalChannelResult }
 
+internal const val TV_LISTINGS_PERMISSION = "android.permission.READ_TV_LISTINGS"
+
 internal class SystemTvChannels(private val context: Context) : ExternalChannelProvider {
     override suspend fun load(): ExternalChannelResult = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < 26) return@withContext ExternalChannelResult.Failed("api")
+        if (context.checkSelfPermission(TV_LISTINGS_PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return@withContext ExternalChannelResult.Failed("permission")
         try {
             val resolver = context.contentResolver
             val channels = mutableListOf<ExternalChannel>()

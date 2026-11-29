@@ -102,14 +102,12 @@ fun LauncherScreen(
     requestWifiName: () -> Unit,
     homeRequest: Int = 0,
     refreshChannels: () -> Unit = {},
+    requestChannelAccess: () -> Unit = {},
 ) {
     val config = state.config
     val settings = config.settings
     val context = LocalContext.current
     var panel by remember { mutableStateOf(false) }
-    var quickPanel by remember { mutableStateOf(false) }
-    val quickFocus = remember { FocusRequester() }
-    var restoreQuick by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LauncherApp?>(null) }
     var failed by remember { mutableStateOf(false) }
     var lastApp by rememberSaveable { mutableStateOf("") }
@@ -135,13 +133,14 @@ fun LauncherScreen(
     fun closeOptions() { selected = null; restoreApp = lastApp }
     fun openApp(app: LauncherApp) { if (!launch(app)) failed = true }
     LaunchedEffect(homeRequest) {
-        if (homeRequest > 0) { panel = false; quickPanel = false; selected = null; failed = false; restoreSettings = true }
+        if (homeRequest > 0) { panel = false; selected = null; failed = false; restoreSettings = true }
     }
     MaterialTheme(colorScheme = darkColorScheme(primary = Ice, background = InkBlack,
-        surface = Tile, onSurface = Ice, onBackground = Ice)) {
+        surface = Tile, onSurface = Ice, onBackground = Ice, onPrimary = Color(0xFF142B48),
+        surfaceVariant = Color(0xFF35465E), onSurfaceVariant = Ice)) {
         CompositionLocalProvider(LocalMotion provides settings.animation, LocalAppFocus provides trackFocus) {
             Box(Modifier.fillMaxSize()) {
-                AmbientBackdrop({ artworkFocus }, !panel && !quickPanel && selected == null && !failed, settings.ambient)
+                AmbientBackdrop({ artworkFocus }, !panel && selected == null && !failed, settings.ambient)
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val columns = ((maxWidth - LauncherDesign.horizontalInset * 2 + LauncherDesign.cardGap) /
                         (LauncherDesign.cardWidth(settings.cardSize) + LauncherDesign.cardGap)).toInt().coerceAtLeast(1)
@@ -167,9 +166,8 @@ fun LauncherScreen(
                                 if (settings.clock) Clock()
                                 RequestFocus(restoreSettings, settingsFocus) { restoreSettings = false }
                                 HeaderControl(R.drawable.may_tune, R.string.launcher_preferences, Modifier.focusRequester(settingsFocus)) { panel = true }
-                                RequestFocus(restoreQuick, quickFocus) { restoreQuick = false }
-                                HeaderControl(R.drawable.may_settings, R.string.system_settings, Modifier.focusRequester(quickFocus)) {
-                                    quickPanel = true
+                                HeaderControl(R.drawable.may_settings, R.string.system_settings) {
+                                    if (!openNativeDashboard(context) && !systemSettings()) failed = true
                                 }
                             }
                         }
@@ -202,13 +200,7 @@ fun LauncherScreen(
                     }
                 }
             }
-            if (panel) SettingsPanel(state, update, ::closePanel, refreshChannels)
-            if (quickPanel) SystemQuickPanel(
-                dismiss = { quickPanel = false; restoreQuick = true },
-                fullSettings = { quickPanel = false; restoreQuick = true; if (!systemSettings()) failed = true },
-                account = { quickPanel = false; restoreQuick = true; if (!systemAccount()) failed = true },
-                failed = { quickPanel = false; restoreQuick = true; failed = true },
-            )
+            if (panel) SettingsPanel(state, update, ::closePanel, refreshChannels, requestChannelAccess)
             selected?.let { app ->
                 AppOptions(app, apps, config, update, ::closeOptions, { openApp(app) },
                     { if (!appInfo(app)) failed = true }, { if (!uninstall(app)) failed = true })
