@@ -1,5 +1,8 @@
 package com.yp.maystar.tv
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.RectF
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -105,16 +108,25 @@ internal fun AmbientBackdrop(focus: () -> FocusedArtwork?, enabled: Boolean, lev
     val ambient = remember(color) {
         Modifier.drawWithCache {
             // The neutral gradient mask is stable for the viewport. Animation only retints the mask.
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // Rasterize the soft gradient once at low resolution. TV GPUs then
+            // sample a tiny texture instead of evaluating a radial shader per pixel.
+            val maskWidth = 160
+            val maskHeight = (maskWidth * size.height / size.width.coerceAtLeast(1f))
+                .toInt().coerceIn(1, 320)
+            val mask = Bitmap.createBitmap(maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
+            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
-                    size.width * 0.45f,
-                    size.height * 0.22f,
-                    maxOf(size.width, size.height) * 0.7f,
+                    maskWidth * 0.45f,
+                    maskHeight * 0.22f,
+                    maxOf(maskWidth, maskHeight) * 0.7f,
                     intArrayOf(0xFFFFFFFF.toInt(), 0xA0FFFFFF.toInt(), 0x36FFFFFF, 0x00FFFFFF),
                     floatArrayOf(0f, 0.36f, 0.69f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             }
+            Canvas(mask).drawRect(0f, 0f, maskWidth.toFloat(), maskHeight.toFloat(), maskPaint)
+            val destination = RectF(0f, 0f, size.width, size.height)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
             var previousTint = 0
             onDrawBehind {
                 val current = color.value
@@ -125,7 +137,7 @@ internal fun AmbientBackdrop(focus: () -> FocusedArtwork?, enabled: Boolean, lev
                         previousTint = tint
                     }
                     paint.alpha = (255f * current.alpha).toInt()
-                    drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
+                    drawIntoCanvas { it.nativeCanvas.drawBitmap(mask, null, destination, paint) }
                 }
             }
         }

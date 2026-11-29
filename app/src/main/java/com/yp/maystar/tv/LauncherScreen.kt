@@ -46,8 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -622,38 +621,47 @@ internal fun FocusTile(
                     val scale = 1f + scaleDelta * focusProgress.value.coerceIn(0f, 1f)
                     scaleX = scale
                     scaleY = scale
-                }
-                .clip(Shape)
-                .drawWithContent {
-                    val progress = if (motion == 0) {
-                        if (focused) 1f else 0f
-                    } else focusProgress.value.coerceIn(0f, 1f)
-                    drawRect(if (isAppCard) fill else lerp(fill, RaisedTile, progress))
-                    drawContent()
-                    if (progress > 0f) {
-                        val backing = LauncherDesign.focusBackingStroke.toPx()
-                        val inset = Offset(backing / 2, backing / 2)
-                        val outlineSize = Size(size.width - backing, size.height - backing)
-                        val radius = CornerRadius(11.dp.toPx())
-                        drawRoundRect(
-                            color = InkBlack.copy(alpha = progress),
-                            topLeft = inset,
-                            size = outlineSize,
-                            cornerRadius = radius,
-                            style = Stroke(backing),
-                        )
-                        drawRoundRect(
-                            color = Ice.copy(alpha = progress),
-                            topLeft = inset,
-                            size = outlineSize,
-                            cornerRadius = radius,
-                            style = Stroke(LauncherDesign.focusStroke.toPx()),
-                        )
-                    }
+                    shape = Shape
+                    clip = true
                 },
             contentAlignment = Alignment.CenterStart,
             propagateMinConstraints = true,
-        ) { content() }
+        ) {
+            // Keep artwork display lists independent of animated outline/background.
+            Box(Modifier.matchParentSize().drawBehind {
+                val progress = if (motion == 0) {
+                    if (focused) 1f else 0f
+                } else focusProgress.value.coerceIn(0f, 1f)
+                drawRect(if (isAppCard) fill else lerp(fill, RaisedTile, progress))
+            })
+            content()
+            Box(
+                Modifier.matchParentSize()
+                    .graphicsLayer {
+                        alpha = if (motion == 0) {
+                            if (focused) 1f else 0f
+                        } else focusProgress.value.coerceIn(0f, 1f)
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                    }
+                    .drawBehind {
+                        val backing = LauncherDesign.focusBackingStroke.toPx()
+                        val inset = Offset(backing / 2, backing / 2)
+                        val outlineSize = Size(
+                            (size.width - backing).coerceAtLeast(0f),
+                            (size.height - backing).coerceAtLeast(0f),
+                        )
+                        val radius = CornerRadius(11.dp.toPx())
+                        drawRoundRect(
+                            color = InkBlack, topLeft = inset, size = outlineSize,
+                            cornerRadius = radius, style = Stroke(backing),
+                        )
+                        drawRoundRect(
+                            color = Ice, topLeft = inset, size = outlineSize,
+                            cornerRadius = radius, style = Stroke(LauncherDesign.focusStroke.toPx()),
+                        )
+                    },
+            )
+        }
     }
 }
 
