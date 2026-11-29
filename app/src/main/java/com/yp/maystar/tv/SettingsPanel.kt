@@ -59,7 +59,7 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
             add("apps", R.drawable.may_apps, R.string.may_apps_short, stringResource(if(settings.grid) R.string.may_grid else R.string.may_horizontal)) { page = "apps" }
             add("channels", R.drawable.may_channels, R.string.channels, config.contentOrder.size.toString()) { page = "channels" }
             add("appearance", R.drawable.may_palette, R.string.may_appearance_short) { page = "appearance" }
-            add("home", R.drawable.may_home, R.string.may_home) { page = "home" }
+            add("home", R.drawable.may_home, R.string.may_home_short) { page = "home" }
             add("about", R.drawable.may_info, R.string.may_about_short) { page = "about" }
         }
         "apps" -> {
@@ -114,7 +114,7 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
         "home" -> add("clock", if(settings.clock) R.drawable.may_checked else R.drawable.may_unchecked, R.string.clock, stringResource(if(settings.clock) R.string.on else R.string.off)) { change { it.copy(clock = !it.clock) } }
     }
     val title = when(page) { "root" -> R.string.launcher_preferences; "apps" -> R.string.all_apps; "channels" -> R.string.channels; "discover" -> R.string.may_add_channel; "diagnostics" -> R.string.may_diagnostics; "appearance" -> R.string.may_appearance; "home" -> R.string.may_home; "hidden" -> R.string.hidden_apps; "layout" -> R.string.may_layout; "order" -> R.string.may_order; "size" -> R.string.may_size_label; "motion" -> R.string.may_motion_label; "ambient" -> R.string.may_ambient_label; else -> R.string.may_about }
-    SidePanel(stringResource(title), page, ::back, focusBack = entries.isEmpty()) {
+    SidePanel(if (page == "root") "Maystar TV" else stringResource(title), page, ::back, focusBack = entries.isEmpty()) {
         if(page == "diagnostics") {
             val reason = (state.externalChannels as? ExternalChannelResult.Failed)?.reason
             Text("Android API ${android.os.Build.VERSION.SDK_INT}", color = MaterialTheme.colorScheme.onSurface)
@@ -174,18 +174,18 @@ private fun PreferenceTile(entry: Preference, modifier: Modifier, grid: Boolean,
     androidx.tv.material3.Surface(
         onClick = entry.action,
         modifier = modifier.onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() },
-        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)),
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)),
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
             containerColor = scheme.surfaceVariant, contentColor = scheme.onSurfaceVariant,
             focusedContainerColor = scheme.primary, focusedContentColor = scheme.onPrimary),
         scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
         val ink = if (focused) scheme.onPrimary else scheme.onSurfaceVariant
-        Row(Modifier.fillMaxWidth().heightIn(min = if (grid) 58.dp else 52.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(entry.icon), null, Modifier.size(20.dp), tint = ink)
+        Row(Modifier.fillMaxWidth().heightIn(min = if (grid) 60.dp else 52.dp).padding(horizontal = if (grid) 9.dp else 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (grid) 6.dp else 10.dp)) {
+            Icon(painterResource(entry.icon), null, Modifier.size(if (grid) 18.dp else 20.dp), tint = ink)
             Column(Modifier.weight(1f)) {
-                Text(entry.title, color = ink, style = MaterialTheme.typography.bodyMedium)
+                Text(entry.title, color = ink, style = if (grid) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium)
                 if (!grid && entry.detail.isNotEmpty()) Text(entry.detail, color = ink, style = MaterialTheme.typography.bodySmall)
             }
         }

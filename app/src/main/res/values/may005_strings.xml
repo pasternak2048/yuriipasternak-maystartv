@@ -26,4 +26,5 @@
 <string name="may_about_short">About</string>
 <string name="may_dashboard_unavailable">Google TV dashboard unavailable</string>
 <string name="may_dashboard_explanation">This device does not expose the original dashboard to Maystar. Use the remote system button or explicitly open full Android settings.</string>
+    <string name="may_home_short">Home</string>
 </resources>
