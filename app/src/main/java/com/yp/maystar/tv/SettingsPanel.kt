@@ -193,9 +193,14 @@ private fun PreferenceTile(entry: Preference, modifier: Modifier, grid: Boolean,
 }
 
 @Composable
-internal fun MediaChannelRow(channel: ExternalChannel, source: LauncherApp?, open: (ExternalProgram) -> Unit) {
+internal fun MediaChannelRow(
+    channel: ExternalChannel,
+    source: LauncherApp?,
+    horizontalInset: androidx.compose.ui.unit.Dp = LauncherDesign.horizontalInset,
+    open: (ExternalProgram) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.padding(horizontal = LauncherDesign.horizontalInset), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.padding(horizontal = horizontalInset), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (source != null) {
                 val artwork by produceState<AppArtwork?>(cachedAppArtwork(source), source) { value = loadAppArtwork(source) }
@@ -206,7 +211,7 @@ internal fun MediaChannelRow(channel: ExternalChannel, source: LauncherApp?, ope
                 Text(source?.label ?: channel.sourcePackage, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = LauncherDesign.horizontalInset, vertical = 8.dp),
+        LazyRow(contentPadding = PaddingValues(horizontal = horizontalInset, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap)) {
             items(channel.programs.distinctBy { it.contentId?.takeIf(String::isNotBlank) ?: it.actionUri }, key = ExternalProgram::id) { program ->
                 val portrait = program.aspectRatio == 1 || program.aspectRatio == 4
