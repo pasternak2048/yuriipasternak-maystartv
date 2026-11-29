@@ -108,6 +108,7 @@ fun LauncherScreen(
     val settings = config.settings
     val context = LocalContext.current
     var panel by remember { mutableStateOf(false) }
+    var dashboardUnavailable by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LauncherApp?>(null) }
     var failed by remember { mutableStateOf(false) }
     var lastApp by rememberSaveable { mutableStateOf("") }
@@ -167,7 +168,7 @@ fun LauncherScreen(
                                 RequestFocus(restoreSettings, settingsFocus) { restoreSettings = false }
                                 HeaderControl(R.drawable.may_tune, R.string.launcher_preferences, Modifier.focusRequester(settingsFocus)) { panel = true }
                                 HeaderControl(R.drawable.may_settings, R.string.system_settings) {
-                                    if (!openNativeDashboard(context) && !systemSettings()) failed = true
+                                    if (!openNativeDashboard(context)) dashboardUnavailable = true
                                 }
                             }
                         }
@@ -193,7 +194,7 @@ fun LauncherScreen(
                                 { restoreApp = null }, { lastApp = it }, ::openApp, { selected = it })
                         }
                         items(enabled, key = ExternalChannel::id) { channel ->
-                            MediaChannelRow(channel) { program ->
+                            MediaChannelRow(channel, state.apps.firstOrNull { it.packageName == channel.sourcePackage }) { program ->
                                 if (!openExternalProgram(context, channel, program)) failed = true
                             }
                         }
@@ -205,6 +206,11 @@ fun LauncherScreen(
                 AppOptions(app, apps, config, update, ::closeOptions, { openApp(app) },
                     { if (!appInfo(app)) failed = true }, { if (!uninstall(app)) failed = true })
             }
+            if (dashboardUnavailable) ActionDialog(stringResource(R.string.may_dashboard_unavailable),
+                { dashboardUnavailable = false }, listOf(
+                    MenuAction("close", stringResource(R.string.close)) { dashboardUnavailable = false },
+                    MenuAction("system", stringResource(R.string.may_all_settings)) { dashboardUnavailable = false; if (!systemSettings()) failed = true }
+                ), description = stringResource(R.string.may_dashboard_explanation))
             if (failed) ActionDialog(stringResource(R.string.action_unavailable), { failed = false },
                 listOf(MenuAction("close", stringResource(R.string.close)) { failed = false }))
         }

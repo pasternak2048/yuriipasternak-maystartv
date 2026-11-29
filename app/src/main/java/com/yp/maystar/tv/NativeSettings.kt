@@ -37,13 +37,13 @@ internal fun SidePanel(title: String, page: String, back: () -> Unit, content: @
         LaunchedEffect(Unit) { entered = true }
         val progress by animateFloatAsState(if(entered) 0f else 1f, label = "panel")
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.CenterEnd) {
-            Column(Modifier.fillMaxHeight().widthIn(max = 380.dp).fillMaxWidth(0.44f)
+            Column(Modifier.fillMaxHeight().fillMaxWidth(0.42f).widthIn(max = 440.dp)
                 .graphicsLayer { translationX = size.width * progress }
-                .background(Color(0xFF253349), RoundedCornerShape(24.dp)).padding(18.dp),
+                .background(Color(0xFF203335), RoundedCornerShape(24.dp)).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     HeaderControl(R.drawable.may_back, R.string.back, Modifier.focusRequester(request), back)
-                    Text(title, color = Ice, style = MaterialTheme.typography.headlineSmall)
+                    Text(title, modifier = Modifier.weight(1f), color = Ice, style = MaterialTheme.typography.titleLarge, maxLines = 2)
                 }
                 LaunchedEffect(page) { androidx.compose.runtime.withFrameNanos {}; request.requestFocus() }
                 content()

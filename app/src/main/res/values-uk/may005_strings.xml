@@ -21,4 +21,9 @@
 <string name="may_accessibility">Спеціальні можливості</string>
 <string name="may_screensaver">Заставка</string>
 <string name="may_grant_channels">Дозволити доступ до телеканалів</string>
+<string name="may_apps_short">Застосунки</string>
+<string name="may_appearance_short">Оформлення</string>
+<string name="may_about_short">Про Maystar</string>
+<string name="may_dashboard_unavailable">Панель Google TV недоступна</string>
+<string name="may_dashboard_explanation">Пристрій не надає Maystar доступу до оригінальної панелі. Скористайтеся системною кнопкою пульта або відкрийте повні налаштування Android.</string>
 </resources>

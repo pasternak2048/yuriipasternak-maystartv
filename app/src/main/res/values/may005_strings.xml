@@ -21,4 +21,9 @@
 <string name="may_accessibility">Accessibility</string>
 <string name="may_screensaver">Screensaver</string>
 <string name="may_grant_channels">Allow access to TV channels</string>
+<string name="may_apps_short">Apps</string>
+<string name="may_appearance_short">Appearance</string>
+<string name="may_about_short">About</string>
+<string name="may_dashboard_unavailable">Google TV dashboard unavailable</string>
+<string name="may_dashboard_explanation">This device does not expose the original dashboard to Maystar. Use the remote system button or explicitly open full Android settings.</string>
 </resources>

@@ -8,7 +8,7 @@ import android.media.tv.TvContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class ExternalProgram(val id: String, val title: String, val actionUri: String, val artworkUri: String? = null)
+data class ExternalProgram(val id: String, val title: String, val actionUri: String, val artworkUri: String? = null, val thumbnailUri: String? = null, val aspectRatio: Int? = null, val contentId: String? = null)
 data class ExternalChannel(val id: String, val name: String, val programs: List<ExternalProgram>, val sourcePackage: String)
 sealed interface ExternalChannelResult {
     data object Unavailable : ExternalChannelResult
@@ -49,11 +49,11 @@ internal class SystemTvChannels(private val context: Context) : ExternalChannelP
 
     private fun readPrograms(uri: Uri): List<ExternalProgram> {
         val result = mutableListOf<ExternalProgram>()
-        context.contentResolver.query(uri, arrayOf("_id", "title", "intent_uri", "poster_art_uri"), null, null, null)?.use {
+        context.contentResolver.query(uri, null, null, null, null)?.use {
             while (it.moveToNext()) {
-                val title = it.getString(1) ?: continue
-                val action = it.getString(2) ?: continue
-                result += ExternalProgram(it.getString(0), title, action, it.getString(3))
+                val title = it.optionalText("title") ?: continue
+                val action = it.optionalText("intent_uri") ?: continue
+                result += ExternalProgram(it.optionalText("_id") ?: continue, title, action, it.optionalText("poster_art_uri"), it.optionalText("thumbnail_uri"), it.optionalText("thumbnail_aspect_ratio")?.toIntOrNull() ?: it.optionalText("poster_art_aspect_ratio")?.toIntOrNull(), it.optionalText("content_id"))
             }
         }
         return result
@@ -62,12 +62,12 @@ internal class SystemTvChannels(private val context: Context) : ExternalChannelP
     private fun readWatchNext(): List<ExternalChannel> = try {
         val groups = linkedMapOf<String, MutableList<ExternalProgram>>()
         context.contentResolver.query(TvContract.WatchNextPrograms.CONTENT_URI,
-            arrayOf("_id", "title", "intent_uri", "poster_art_uri", "package_name"), null, null, null)?.use {
+            null, null, null, null)?.use {
             while (it.moveToNext()) {
-                val title = it.getString(1) ?: continue
-                val action = it.getString(2) ?: continue
-                val pkg = it.getString(4) ?: continue
-                groups.getOrPut(pkg) { mutableListOf() }.add(ExternalProgram(it.getString(0), title, action, it.getString(3)))
+                val title = it.optionalText("title") ?: continue
+                val action = it.optionalText("intent_uri") ?: continue
+                val pkg = it.optionalText("package_name") ?: continue
+                groups.getOrPut(pkg) { mutableListOf() }.add(ExternalProgram(it.optionalText("_id") ?: continue, title, action, it.optionalText("poster_art_uri"), it.optionalText("thumbnail_uri"), it.optionalText("thumbnail_aspect_ratio")?.toIntOrNull() ?: it.optionalText("poster_art_aspect_ratio")?.toIntOrNull(), it.optionalText("content_id")))
             }
         }
         groups.map { (pkg, programs) -> ExternalChannel("watch-next:$pkg", pkg, programs, pkg) }
@@ -85,3 +85,5 @@ internal fun openExternalProgram(context: Context, channel: ExternalChannel, pro
         context.startActivity(intent)
         true
     } catch (_: Exception) { false }
+
+private fun android.database.Cursor.optionalText(name: String): String? = getColumnIndex(name).takeIf { it >= 0 && !isNull(it) }?.let { getString(it) }

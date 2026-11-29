@@ -11,6 +11,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -51,11 +54,11 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
     val ambient = listOf(R.string.off, R.string.ambient_subtle, R.string.ambient_medium, R.string.ambient_strong)
     when(page) {
         "root" -> {
-            add("apps", R.drawable.may_apps, R.string.all_apps, stringResource(if(settings.grid) R.string.may_grid else R.string.may_horizontal)) { page = "apps" }
+            add("apps", R.drawable.may_apps, R.string.may_apps_short, stringResource(if(settings.grid) R.string.may_grid else R.string.may_horizontal)) { page = "apps" }
             add("channels", R.drawable.may_channels, R.string.channels, config.contentOrder.size.toString()) { page = "channels" }
-            add("appearance", R.drawable.may_palette, R.string.may_appearance) { page = "appearance" }
+            add("appearance", R.drawable.may_palette, R.string.may_appearance_short) { page = "appearance" }
             add("home", R.drawable.may_home, R.string.may_home) { page = "home" }
-            add("about", R.drawable.may_info, R.string.may_about) { page = "about" }
+            add("about", R.drawable.may_info, R.string.may_about_short) { page = "about" }
         }
         "apps" -> {
             add("layout", R.drawable.may_apps, R.string.may_layout, stringResource(if(settings.grid) R.string.may_grid else R.string.may_horizontal)) { page = "layout" }
@@ -136,56 +139,114 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
 
 @Composable
 private fun PreferenceTile(entry: Preference, modifier: Modifier, grid: Boolean) {
-    Button(onClick = entry.action, modifier = modifier,
-        colors = androidx.tv.material3.ButtonDefaults.colors(
-            containerColor = androidx.compose.ui.graphics.Color(0xFF35465E),
-            contentColor = Ice, focusedContainerColor = androidx.compose.ui.graphics.Color(0xFFB8D5FF),
-            focusedContentColor = androidx.compose.ui.graphics.Color(0xFF142B48))) {
-        if (grid) Column(Modifier.fillMaxWidth().height(76.dp), verticalArrangement = Arrangement.Center) {
-            Icon(painterResource(entry.icon), null, Modifier.size(24.dp))
-            Spacer(Modifier.height(6.dp))
-            Text(entry.title, maxLines = 2, style = MaterialTheme.typography.labelMedium)
-        } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(painterResource(entry.icon), null, Modifier.size(22.dp))
+    var focused by remember { mutableStateOf(false) }
+    androidx.tv.material3.Surface(
+        onClick = entry.action,
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = Color(0xFF30474A), contentColor = Ice,
+            focusedContainerColor = Color(0xFFB8DDE0), focusedContentColor = Color(0xFF142B2D)),
+        scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+    ) {
+        val ink = if (focused) Color(0xFF142B2D) else Ice
+        Row(Modifier.fillMaxWidth().heightIn(min = if (grid) 58.dp else 52.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(entry.icon), null, Modifier.size(20.dp), tint = ink)
             Column(Modifier.weight(1f)) {
-                Text(entry.title)
-                if (entry.detail.isNotEmpty()) Text(entry.detail, style = MaterialTheme.typography.bodySmall)
+                Text(entry.title, color = ink, style = MaterialTheme.typography.bodyMedium)
+                if (!grid && entry.detail.isNotEmpty()) Text(entry.detail, color = ink, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
 
 @Composable
-internal fun MediaChannelRow(channel: ExternalChannel, open: (ExternalProgram) -> Unit) {
+internal fun MediaChannelRow(channel: ExternalChannel, source: LauncherApp?, open: (ExternalProgram) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(channel.name, Modifier.padding(horizontal = LauncherDesign.horizontalInset), color = Ice, style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.padding(horizontal = LauncherDesign.horizontalInset), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (source != null) {
+                val artwork by produceState<AppArtwork?>(cachedAppArtwork(source), source) { value = loadAppArtwork(source) }
+                artwork?.let { Image(it.image, null, Modifier.size(28.dp), contentScale = ContentScale.Fit) }
+            }
+            Column {
+                Text(channel.name, color = Ice, style = MaterialTheme.typography.titleMedium)
+                Text(source?.label ?: channel.sourcePackage, color = SecondaryInk, style = MaterialTheme.typography.labelSmall)
+            }
+        }
         LazyRow(contentPadding = PaddingValues(horizontal = LauncherDesign.horizontalInset, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap)) {
-            items(channel.programs, key = ExternalProgram::id) { program ->
-                Button(onClick = { open(program) }, modifier = Modifier.width(200.dp)) {
-                    Column {
-                        MediaArtwork(program.artworkUri)
-                        Text(program.title, maxLines = 2)
+            items(channel.programs.distinctBy { it.contentId?.takeIf(String::isNotBlank) ?: it.actionUri }, key = ExternalProgram::id) { program ->
+                val portrait = program.aspectRatio == 1 || program.aspectRatio == 4
+                val width = if (portrait) 104.dp else 176.dp
+                Column(Modifier.width(width)) {
+                    androidx.tv.material3.Card(onClick = { open(program) },
+                        modifier = Modifier.fillMaxWidth().aspectRatio(if (portrait) 2f / 3f else 16f / 9f),
+                        shape = androidx.tv.material3.CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp))) {
+                        Box(Modifier.fillMaxSize().background(Tile), contentAlignment = Alignment.Center) {
+                            MediaArtwork(program.thumbnailUri, program.artworkUri)
+                            // Keep a readable fallback inside the fixed card when no image loads.
+                        }
                     }
+                    Text(program.title, color = Ice, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 5.dp))
                 }
             }
         }
     }
 }
 
+private val mediaCache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(64)
+
 @Composable
-private fun MediaArtwork(uri: String?) {
+private fun MediaArtwork(thumbnail: String?, poster: String?) {
     val context = LocalContext.current
-    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, uri) {
+    val key = listOfNotNull(thumbnail, poster).joinToString("|")
+    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(mediaCache.get(key), key) {
         value = withContext(Dispatchers.IO) {
-            try {
-                val parsed = Uri.parse(uri ?: return@withContext null)
-                if (parsed.scheme != "content" && parsed.scheme != "android.resource") return@withContext null
-                context.contentResolver.openInputStream(parsed)?.use {
-                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
-                }
-            } catch (_: Exception) { null }
+            mediaCache.get(key) ?: listOfNotNull(thumbnail, poster).distinct().firstNotNullOfOrNull { raw ->
+                loadMediaImage(context, raw)
+            }?.also { mediaCache.put(key, it) }
         }
     }
-    image?.let { Image(it, null, Modifier.fillMaxWidth().height(90.dp), contentScale = ContentScale.Crop) }
+    if (image != null) Image(image!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    else Icon(painterResource(R.drawable.may_channels), null, Modifier.size(32.dp), tint = SecondaryInk)
+}
+
+private fun loadMediaImage(context: android.content.Context, raw: String): androidx.compose.ui.graphics.ImageBitmap? {
+    return try {
+        val uri = Uri.parse(raw)
+        val bytes = when (uri.scheme) {
+            "content", "android.resource" -> context.contentResolver.openInputStream(uri)?.use { boundedArtwork(it) }
+            "https" -> {
+                val connection = java.net.URL(raw).openConnection() as javax.net.ssl.HttpsURLConnection
+                try {
+                    connection.connectTimeout = 4000
+                    connection.readTimeout = 4000
+                    connection.instanceFollowRedirects = false
+                    if (connection.responseCode == 200) connection.inputStream.use { boundedArtwork(it) } else null
+                } finally { connection.disconnect() }
+            }
+            else -> null
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 640) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    } catch (_: Exception) { null }
+}
+
+private fun boundedArtwork(input: java.io.InputStream): ByteArray? {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (output.size() + count > 4 * 1024 * 1024) return null
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
 }
