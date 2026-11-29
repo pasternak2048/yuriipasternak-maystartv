@@ -40,6 +40,8 @@ private data class Preference(val id: String, val icon: Int, val title: String, 
 internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> LauncherConfig) -> Unit,
     dismiss: () -> Unit, refresh: () -> Unit, requestAccess: () -> Unit) {
     var page by remember { mutableStateOf("root") }
+    val rememberedFocus = remember { mutableMapOf<String, String>() }
+    val rememberedIndex = remember { mutableMapOf<String, Int>() }
     val config = state.config
     val settings = config.settings
     val channels = (state.externalChannels as? ExternalChannelResult.Available)?.channels.orEmpty()
@@ -112,44 +114,73 @@ internal fun SettingsPanel(state: LauncherState, update: ((LauncherConfig) -> La
         "home" -> add("clock", if(settings.clock) R.drawable.may_checked else R.drawable.may_unchecked, R.string.clock, stringResource(if(settings.clock) R.string.on else R.string.off)) { change { it.copy(clock = !it.clock) } }
     }
     val title = when(page) { "root" -> R.string.launcher_preferences; "apps" -> R.string.all_apps; "channels" -> R.string.channels; "discover" -> R.string.may_add_channel; "diagnostics" -> R.string.may_diagnostics; "appearance" -> R.string.may_appearance; "home" -> R.string.may_home; "hidden" -> R.string.hidden_apps; "layout" -> R.string.may_layout; "order" -> R.string.may_order; "size" -> R.string.may_size_label; "motion" -> R.string.may_motion_label; "ambient" -> R.string.may_ambient_label; else -> R.string.may_about }
-    SidePanel(stringResource(title), page, ::back) {
+    SidePanel(stringResource(title), page, ::back, focusBack = entries.isEmpty()) {
         if(page == "diagnostics") {
             val reason = (state.externalChannels as? ExternalChannelResult.Failed)?.reason
-            Text("Android API ${android.os.Build.VERSION.SDK_INT}", color = Ice)
-            Text(stringResource(when(reason) { "permission" -> R.string.may_permission; "api" -> R.string.may_api; "query", "provider" -> R.string.may_query; else -> R.string.may_no_channels }), color = Ice)
-            Text(stringResource(R.string.may_channel_count, channels.size, channels.sumOf { it.programs.size }), color = Ice)
-            channels.map { it.sourcePackage }.distinct().forEach { Text(it, color = Ice) }
+            Text("Android API ${android.os.Build.VERSION.SDK_INT}", color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(when(reason) { "permission" -> R.string.may_permission; "api" -> R.string.may_api; "query", "provider" -> R.string.may_query; else -> R.string.may_no_channels }), color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.may_channel_count, channels.size, channels.sumOf { it.programs.size }), color = MaterialTheme.colorScheme.onSurface)
+            channels.map { it.sourcePackage }.distinct().forEach { Text(it, color = MaterialTheme.colorScheme.onSurface) }
         }
-        if(page == "discover" && entries.isEmpty()) Text(stringResource(if(state.channelsLoading) R.string.loading_apps else R.string.may_no_channels), color = Ice)
-        if(page == "about") Text("Maystar TV", color = Ice)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (page == "root") {
-                items(entries.chunked(2), key = { it.first().id }) { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { entry -> PreferenceTile(entry, Modifier.weight(1f), true) }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+        if(page == "discover" && entries.isEmpty()) Text(stringResource(if(state.channelsLoading) R.string.loading_apps else R.string.may_no_channels), color = MaterialTheme.colorScheme.onSurface)
+        if(page == "about") Text("Maystar TV", color = MaterialTheme.colorScheme.onSurface)
+        // Scope lazy state to a page, but retain stable entry IDs when navigating back.
+        key(page) {
+            val list = androidx.compose.foundation.lazy.rememberLazyListState()
+            val requester = remember { FocusRequester() }
+            var pending by remember { mutableStateOf<String?>(null) }
+            var current by remember { mutableStateOf(rememberedFocus[page]) }
+            var initialized by remember { mutableStateOf(false) }
+            val ids = entries.map(Preference::id)
+            val root = page == "root"
+            LaunchedEffect(ids) {
+                if (!initialized || (current != null && current !in ids)) {
+                    val target = preferenceFocusTarget(ids, current, rememberedIndex[page] ?: 0)
+                    pending = target
+                    initialized = true
+                    if (target != null) {
+                        val index = ids.indexOf(target).let { if (root) it / 2 else it }
+                        if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
                     }
                 }
-            } else items(entries, key = Preference::id) { entry ->
-                PreferenceTile(entry, Modifier.fillMaxWidth(), false)
+            }
+            @Composable fun Item(entry: Preference, modifier: Modifier) {
+                val active = pending == entry.id
+                RequestFocus(active, requester) { pending = null }
+                PreferenceTile(entry, modifier.conditionalRequester(active, requester), root) {
+                    current = entry.id
+                    rememberedFocus[page] = entry.id
+                    rememberedIndex[page] = ids.indexOf(entry.id)
+                }
+            }
+            LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (root) {
+                    items(entries.chunked(2), key = { it.first().id }) { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { entry -> key(entry.id) { Item(entry, Modifier.weight(1f)) } }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else items(entries, key = Preference::id) { entry -> Item(entry, Modifier.fillMaxWidth()) }
             }
         }
     }
 }
 
 @Composable
-private fun PreferenceTile(entry: Preference, modifier: Modifier, grid: Boolean) {
+private fun PreferenceTile(entry: Preference, modifier: Modifier, grid: Boolean, onFocused: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     androidx.tv.material3.Surface(
         onClick = entry.action,
-        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        modifier = modifier.onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() },
         shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)),
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-            containerColor = Color(0xFF30474A), contentColor = Ice,
-            focusedContainerColor = Color(0xFFB8DDE0), focusedContentColor = Color(0xFF142B2D)),
+            containerColor = scheme.surfaceVariant, contentColor = scheme.onSurfaceVariant,
+            focusedContainerColor = scheme.primary, focusedContentColor = scheme.onPrimary),
         scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
-        val ink = if (focused) Color(0xFF142B2D) else Ice
+        val ink = if (focused) scheme.onPrimary else scheme.onSurfaceVariant
         Row(Modifier.fillMaxWidth().heightIn(min = if (grid) 58.dp else 52.dp).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(painterResource(entry.icon), null, Modifier.size(20.dp), tint = ink)
@@ -171,8 +202,8 @@ internal fun MediaChannelRow(channel: ExternalChannel, source: LauncherApp?, ope
                 artwork?.image?.let { bitmap -> Image(bitmap, null, Modifier.size(28.dp), contentScale = ContentScale.Fit) }
             }
             Column {
-                Text(channel.name, color = Ice, style = MaterialTheme.typography.titleMedium)
-                Text(source?.label ?: channel.sourcePackage, color = SecondaryInk, style = MaterialTheme.typography.labelSmall)
+                Text(channel.name, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                Text(source?.label ?: channel.sourcePackage, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = LauncherDesign.horizontalInset, vertical = 8.dp),
@@ -184,12 +215,12 @@ internal fun MediaChannelRow(channel: ExternalChannel, source: LauncherApp?, ope
                     androidx.tv.material3.Card(onClick = { open(program) },
                         modifier = Modifier.fillMaxWidth().aspectRatio(if (portrait) 2f / 3f else 16f / 9f),
                         shape = androidx.tv.material3.CardDefaults.shape(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp))) {
-                        Box(Modifier.fillMaxSize().background(Tile), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
                             MediaArtwork(program.thumbnailUri, program.artworkUri)
                             // Keep a readable fallback inside the fixed card when no image loads.
                         }
                     }
-                    Text(program.title, color = Ice, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    Text(program.title, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 5.dp))
                 }
             }
@@ -212,7 +243,7 @@ private fun MediaArtwork(thumbnail: String?, poster: String?) {
     }
     val bitmap = image
     if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    else Icon(painterResource(R.drawable.may_channels), null, Modifier.size(32.dp), tint = SecondaryInk)
+    else Icon(painterResource(R.drawable.may_channels), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun loadMediaImage(context: android.content.Context, raw: String): androidx.compose.ui.graphics.ImageBitmap? {

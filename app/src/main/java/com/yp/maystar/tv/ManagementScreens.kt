@@ -110,13 +110,13 @@ internal fun ActionDialog(
     ) {
         Column(
             Modifier.widthIn(min = 345.dp, max = 490.dp).fillMaxHeight(0.8f)
-                .background(Tile, Shape).border(1.dp, Line, Shape)
+                .background(MaterialTheme.colorScheme.surface, Shape).border(1.dp, MaterialTheme.colorScheme.outline, Shape)
                 .padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(title, color = Ice, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
-            if (description != null) Text(description, color = SecondaryInk)
+            if (description != null) Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(
                 state = list,
                 contentPadding = PaddingValues(vertical = 5.dp, horizontal = 4.dp),
@@ -128,7 +128,7 @@ internal fun ActionDialog(
                     ActionTile(
                         action.title,
                         Modifier.fillMaxWidth().conditionalRequester(active, requester),
-                        fill = MaterialTheme.colorScheme.background,
+                        fill = MaterialTheme.colorScheme.surfaceVariant,
                         onFocused = { focused = action.id },
                         onClick = action.run,
                     )

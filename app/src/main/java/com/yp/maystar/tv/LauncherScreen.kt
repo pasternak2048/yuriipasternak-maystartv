@@ -108,7 +108,6 @@ fun LauncherScreen(
     val settings = config.settings
     val context = LocalContext.current
     var panel by remember { mutableStateOf(false) }
-    var dashboardUnavailable by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LauncherApp?>(null) }
     var failed by remember { mutableStateOf(false) }
     var lastApp by rememberSaveable { mutableStateOf("") }
@@ -136,15 +135,15 @@ fun LauncherScreen(
     LaunchedEffect(homeRequest) {
         if (homeRequest > 0) { panel = false; selected = null; failed = false; restoreSettings = true }
     }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Ice, background = InkBlack,
-        surface = Tile, onSurface = Ice, onBackground = Ice, onPrimary = Color(0xFF142B48),
-        surfaceVariant = Color(0xFF35465E), onSurfaceVariant = Ice)) {
+    MaystarTheme {
         CompositionLocalProvider(LocalMotion provides settings.animation, LocalAppFocus provides trackFocus) {
             Box(Modifier.fillMaxSize()) {
                 AmbientBackdrop({ artworkFocus }, !panel && selected == null && !failed, settings.ambient)
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val columns = ((maxWidth - LauncherDesign.horizontalInset * 2 + LauncherDesign.cardGap) /
-                        (LauncherDesign.cardWidth(settings.cardSize) + LauncherDesign.cardGap)).toInt().coerceAtLeast(1)
+                    val available = (maxWidth - LauncherDesign.horizontalInset * 2).coerceAtLeast(1.dp)
+                    val nominal = LauncherDesign.cardWidth(settings.cardSize)
+                    val columns = adaptiveAppColumns(available.value, nominal.value, LauncherDesign.cardGap.value)
+                    val gridWidth = minOf(nominal, ((available - LauncherDesign.cardGap * (columns - 1)) / columns).coerceAtLeast(1.dp))
                     val rows = remember(apps, columns, settings.grid) { if (settings.grid) apps.chunked(columns) else listOf(apps) }
                     val list = rememberLazyListState()
                     LaunchedEffect(restoreApp, settings.grid, rows) {
@@ -162,13 +161,13 @@ fun LauncherScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) {
                                     if (wifiName == null) Button(onClick = requestWifiName) { Text(stringResource(R.string.network_label)) }
-                                    else Text(wifiName, color = Ice)
+                                    else Text(wifiName, color = MaterialTheme.colorScheme.onBackground)
                                 }
                                 if (settings.clock) Clock()
                                 RequestFocus(restoreSettings, settingsFocus) { restoreSettings = false }
                                 HeaderControl(R.drawable.may_tune, R.string.launcher_preferences, Modifier.focusRequester(settingsFocus)) { panel = true }
                                 HeaderControl(R.drawable.may_settings, R.string.system_settings) {
-                                    if (!openNativeDashboard(context)) dashboardUnavailable = true
+                                    if (!systemSettings()) failed = true
                                 }
                             }
                         }
@@ -184,7 +183,7 @@ fun LauncherScreen(
                                             val active = restoreApp == app.packageName
                                             RequestFocus(active, appRequester) { restoreApp = null }
                                             AppCard(app, settings.cardSize, Modifier.conditionalRequester(active, appRequester),
-                                                onFocused = { lastApp = app.packageName }, open = { openApp(app) }, options = { selected = app })
+                                                onFocused = { lastApp = app.packageName }, open = { openApp(app) }, options = { selected = app }, width = gridWidth)
                                         }
                                     }
                                 }
@@ -206,11 +205,6 @@ fun LauncherScreen(
                 AppOptions(app, apps, config, update, ::closeOptions, { openApp(app) },
                     { if (!appInfo(app)) failed = true }, { if (!uninstall(app)) failed = true })
             }
-            if (dashboardUnavailable) ActionDialog(stringResource(R.string.may_dashboard_unavailable),
-                { dashboardUnavailable = false }, listOf(
-                    MenuAction("close", stringResource(R.string.close)) { dashboardUnavailable = false },
-                    MenuAction("system", stringResource(R.string.may_all_settings)) { dashboardUnavailable = false; if (!systemSettings()) failed = true }
-                ), description = stringResource(R.string.may_dashboard_explanation))
             if (failed) ActionDialog(stringResource(R.string.action_unavailable), { failed = false },
                 listOf(MenuAction("close", stringResource(R.string.close)) { failed = false }))
         }
@@ -227,7 +221,7 @@ private fun Clock() {
             delay(60_000L - now % 60_000L)
         }
     }
-    Text(DateFormat.getTimeFormat(context).format(Date(now)), color = SecondaryInk,
+    Text(DateFormat.getTimeFormat(context).format(Date(now)), color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.titleSmall, maxLines = 1)
 }
 
@@ -327,6 +321,8 @@ internal fun FocusTile(
     content: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val focusInk = MaterialTheme.colorScheme.primary
+    val raisedFill = MaterialTheme.colorScheme.surfaceVariant
     val activation = remember { TileActivation() }
     val scope = rememberCoroutineScope()
     val click by rememberUpdatedState(onClick)
@@ -421,7 +417,7 @@ internal fun FocusTile(
                 val progress = if (motion == 0) {
                     if (focused) 1f else 0f
                 } else focusProgress.value.coerceIn(0f, 1f)
-                drawRect(if (isAppCard) fill else lerp(fill, RaisedTile, progress))
+                drawRect(if (isAppCard) fill else lerp(fill, raisedFill, progress))
             })
             content()
             Box(
@@ -445,7 +441,7 @@ internal fun FocusTile(
                             cornerRadius = radius, style = Stroke(backing),
                         )
                         drawRoundRect(
-                            color = Ice, topLeft = inset, size = outlineSize,
+                            color = focusInk, topLeft = inset, size = outlineSize,
                             cornerRadius = radius, style = Stroke(LauncherDesign.focusStroke.toPx()),
                         )
                     },
@@ -482,6 +478,7 @@ internal fun AppCard(
     onFocused: () -> Unit = {},
     open: () -> Unit,
     options: () -> Unit,
+    width: androidx.compose.ui.unit.Dp = LauncherDesign.cardWidth(size),
 ) {
     val owner = remember { Any() }
     val trackFocus = LocalAppFocus.current
@@ -499,9 +496,9 @@ internal fun AppCard(
     val asset = artwork
     val banner = asset?.image?.takeIf { asset.isBanner }
     FocusTile(
-        modifier.width(LauncherDesign.cardWidth(size)).aspectRatio(LauncherDesign.cardRatio)
+        modifier.width(width).aspectRatio(LauncherDesign.cardRatio)
             .semantics { if (banner != null) contentDescription = app.label },
-        fill = Tile,
+        fill = MaterialTheme.colorScheme.surface,
         onFocused = onFocused,
         onLongClick = options,
         onClick = open,
@@ -528,7 +525,7 @@ internal fun AppCard(
                     }
                     Text(
                         app.label, Modifier.padding(top = 4.dp),
-                        color = if (asset == null && app.banner != null) SecondaryInk else Ice,
+                        color = if (asset == null && app.banner != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelMedium,
                     )
