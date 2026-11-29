@@ -168,7 +168,7 @@ internal fun MediaChannelRow(channel: ExternalChannel, source: LauncherApp?, ope
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (source != null) {
                 val artwork by produceState<AppArtwork?>(cachedAppArtwork(source), source) { value = loadAppArtwork(source) }
-                artwork?.let { Image(it.image, null, Modifier.size(28.dp), contentScale = ContentScale.Fit) }
+                artwork?.image?.let { bitmap -> Image(bitmap, null, Modifier.size(28.dp), contentScale = ContentScale.Fit) }
             }
             Column {
                 Text(channel.name, color = Ice, style = MaterialTheme.typography.titleMedium)
@@ -210,7 +210,8 @@ private fun MediaArtwork(thumbnail: String?, poster: String?) {
             }?.also { mediaCache.put(key, it) }
         }
     }
-    if (image != null) Image(image!!, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    val bitmap = image
+    if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     else Icon(painterResource(R.drawable.may_channels), null, Modifier.size(32.dp), tint = SecondaryInk)
 }
 
