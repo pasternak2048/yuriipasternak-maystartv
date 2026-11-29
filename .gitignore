@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+.idea/
+/artifacts/
+**/build/
+local.properties
+gradle/gradle-daemon-jvm.properties
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+.DS_Store
