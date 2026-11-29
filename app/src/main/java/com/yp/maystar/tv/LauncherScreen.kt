@@ -6,8 +6,12 @@ import android.view.ViewConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
@@ -42,14 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -309,7 +313,9 @@ private fun HomeScreen(
                 (section != null && section.apps.none { it.packageName == item })
         }
     }
+    val restoreGate = remember { FocusRestoreGate<Int>() }
     LaunchedEffect(restore, missingFocus) {
+        if (!restoreGate.shouldRestore(restore, missingFocus)) return@LaunchedEffect
         val (previousRow, previousItem) = previousFocus()
         val row = previousRow.takeIf { it in ids } ?: NAVIGATION
         val section = sections.firstOrNull { it.id == row }
@@ -434,6 +440,7 @@ private fun Clock() {
         style = MaterialTheme.typography.titleSmall, maxLines = 1)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeAppRow(
     section: HomeSection,
@@ -455,24 +462,34 @@ private fun HomeAppRow(
                 state.scrollToItem(index)
             }
         }
-        LazyRow(
-            state = state,
-            modifier = Modifier.focusRestorer().focusGroup(),
-            contentPadding = PaddingValues(
-                horizontal = LauncherDesign.horizontalInset, vertical = LauncherDesign.cardGutter,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap),
-        ) {
-            items(section.apps, key = LauncherApp::packageName) { app ->
-                val active = target == app.packageName
-                RequestFocus(active, requester, settle)
-                AppCard(
-                    app, size,
-                    modifier = Modifier.conditionalRequester(active, requester),
-                    onFocused = { focused(app.packageName) },
-                    open = { launch(app) },
-                    options = { options(app) },
-                )
+        // Use a stable TV focus line and the framework's single scrolling owner.
+        val scrollSpec = remember {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float, size: Float, containerSize: Float,
+                ): Float = appRowScrollDistance(offset, size, containerSize)
+            }
+        }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides scrollSpec) {
+            LazyRow(
+                state = state,
+                modifier = Modifier.focusRestorer().focusGroup(),
+                contentPadding = PaddingValues(
+                    horizontal = LauncherDesign.horizontalInset, vertical = LauncherDesign.cardGutter,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(LauncherDesign.cardGap),
+            ) {
+                items(section.apps, key = LauncherApp::packageName) { app ->
+                    val active = target == app.packageName
+                    RequestFocus(active, requester, settle)
+                    AppCard(
+                        app, size,
+                        modifier = Modifier.conditionalRequester(active, requester),
+                        onFocused = { focused(app.packageName) },
+                        open = { launch(app) },
+                        options = { options(app) },
+                    )
+                }
             }
         }
     }
@@ -526,19 +543,22 @@ internal fun FocusTile(
     val click by rememberUpdatedState(onClick)
     val longClick by rememberUpdatedState(onLongClick)
     val motion = LocalMotion.current
-    val focusAnimation = if (motion == 0 || !isAppCard) snap<Float>() else tween(
-        LauncherDesign.focusMillis, easing = LauncherDesign.focusEasing,
+    // One interruptible visual state, sampled only in draw/layer phases.
+    val focusProgress = animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = if (motion == 0) snap<Float>() else spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+            visibilityThreshold = 0.002f,
+        ),
+        label = "tile focus progress",
     )
-    val scale = animateFloatAsState(
-        targetValue = when {
-            !focused || motion == 0 -> 1f
-            isAppCard && motion == 2 -> 1.045f
-            isAppCard -> 1.03f
-            else -> 1f
-        },
-        animationSpec = focusAnimation,
-        label = "tile scale",
-    )
+    val scaleDelta = when {
+        motion == 0 -> 0f
+        isAppCard && motion == 2 -> 0.045f
+        isAppCard -> 0.03f
+        else -> 0f
+    }
     Box(
         modifier
             .onFocusChanged {
@@ -584,32 +604,6 @@ internal fun FocusTile(
                 true
             }
             .zIndex(if (focused) 1f else 0f)
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .clip(Shape)
-            .background(if (focused && !isAppCard) RaisedTile else fill)
-            .drawWithContent {
-                drawContent()
-                if (focused) {
-                    val backing = LauncherDesign.focusBackingStroke.toPx()
-                    val inset = Offset(backing / 2, backing / 2)
-                    val outlineSize = Size(size.width - backing, size.height - backing)
-                    val radius = CornerRadius(11.dp.toPx())
-                    drawRoundRect(
-                        color = InkBlack,
-                        topLeft = inset,
-                        size = outlineSize,
-                        cornerRadius = radius,
-                        style = Stroke(backing),
-                    )
-                    drawRoundRect(
-                        color = Ice,
-                        topLeft = inset,
-                        size = outlineSize,
-                        cornerRadius = radius,
-                        style = Stroke(LauncherDesign.focusStroke.toPx()),
-                    )
-                }
-            }
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -617,7 +611,58 @@ internal fun FocusTile(
                 role = Role.Button,
             ),
         contentAlignment = Alignment.CenterStart,
-    ) { content() }
+        propagateMinConstraints = true,
+    ) {
+        // Focus, semantics and bring-into-view use the outer, unscaled bounds.
+        // Only the non-focusable artwork layer changes its visual geometry.
+        Box(
+            Modifier
+                .graphicsLayer {
+                    val scale = 1f + scaleDelta * focusProgress.value.coerceIn(0f, 1f)
+                    scaleX = scale
+                    scaleY = scale
+                    shape = Shape
+                    clip = true
+                },
+            contentAlignment = Alignment.CenterStart,
+            propagateMinConstraints = true,
+        ) {
+            // Keep artwork display lists independent of animated outline/background.
+            Box(Modifier.matchParentSize().drawBehind {
+                val progress = if (motion == 0) {
+                    if (focused) 1f else 0f
+                } else focusProgress.value.coerceIn(0f, 1f)
+                drawRect(if (isAppCard) fill else lerp(fill, RaisedTile, progress))
+            })
+            content()
+            Box(
+                Modifier.matchParentSize()
+                    .graphicsLayer {
+                        alpha = if (motion == 0) {
+                            if (focused) 1f else 0f
+                        } else focusProgress.value.coerceIn(0f, 1f)
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                    }
+                    .drawBehind {
+                        val backing = LauncherDesign.focusBackingStroke.toPx()
+                        val inset = Offset(backing / 2, backing / 2)
+                        val outlineSize = Size(
+                            (size.width - backing).coerceAtLeast(0f),
+                            (size.height - backing).coerceAtLeast(0f),
+                        )
+                        val radius = CornerRadius(11.dp.toPx())
+                        drawRoundRect(
+                            color = InkBlack, topLeft = inset, size = outlineSize,
+                            cornerRadius = radius, style = Stroke(backing),
+                        )
+                        drawRoundRect(
+                            color = Ice, topLeft = inset, size = outlineSize,
+                            cornerRadius = radius, style = Stroke(LauncherDesign.focusStroke.toPx()),
+                        )
+                    },
+            )
+        }
+    }
 }
 
 private class TileActivation {

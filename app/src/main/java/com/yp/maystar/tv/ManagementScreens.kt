@@ -107,8 +107,10 @@ internal fun AppsScreen(
         }
     }
     var pending by remember { mutableStateOf<String?>(null) }
+    val restoreGate = remember { FocusRestoreGate<Pair<Int, Int>>() }
     LaunchedEffect(restore, menuRestore, missingFocus) {
         if (dialog != null) return@LaunchedEffect
+        if (!restoreGate.shouldRestore(restore to menuRestore, missingFocus)) return@LaunchedEffect
         val previousItem = previousFocus()
         pending = when {
             previousItem in targets -> previousItem

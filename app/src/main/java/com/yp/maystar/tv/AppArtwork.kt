@@ -28,10 +28,17 @@ private data class CachedArtwork(
 
 private data class RenderedArtwork(val bitmap: Bitmap, val accentArgb: Int)
 
+private data class CachedAccent(
+    val banner: WeakReference<Drawable>?,
+    val icon: WeakReference<Drawable>?,
+    val color: Color,
+)
+
 private object ArtworkCache {
     val items = object : LruCache<String, CachedArtwork>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: CachedArtwork): Int = value.bytes
     }
+    val accents = LruCache<String, CachedAccent>(512)
     val renderLock = Mutex()
 }
 
@@ -42,12 +49,20 @@ internal fun cachedAppArtwork(app: LauncherApp): AppArtwork? = ArtworkCache.item
 private fun WeakReference<Drawable>?.matches(drawable: Drawable?): Boolean =
     if (drawable == null) this == null else this?.get() === drawable
 
+internal fun cachedAppAccent(app: LauncherApp): Color? =
+    ArtworkCache.accents[app.packageName]
+        ?.takeIf { it.banner.matches(app.banner) && it.icon.matches(app.icon) }
+        ?.color ?: cachedAppArtwork(app)?.accent
+
 internal suspend fun loadAppArtwork(app: LauncherApp): AppArtwork {
     cachedAppArtwork(app)?.let { return it }
     return withContext(Dispatchers.Default) {
         ArtworkCache.renderLock.withLock {
             cachedAppArtwork(app) ?: renderArtwork(app).also { cached ->
                 ArtworkCache.items.put(app.packageName, cached)
+                ArtworkCache.accents.put(
+                    app.packageName, CachedAccent(cached.banner, cached.icon, cached.artwork.accent),
+                )
             }.artwork
         }
     }
